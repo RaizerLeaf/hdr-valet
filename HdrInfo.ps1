@@ -244,16 +244,74 @@ public static class HdrLum {
 }
 
 $script:hiForm = $null
+$script:hiGame = $null
 $HdrCalibrationPfn = 'MicrosoftCorporationII.WindowsHDRCalibration_8wekyb3d8bbwe'
 
-# HDR settings some games have beyond peak brightness / paper white / UI brightness. Shown in
-# HDR display info for the games in your list. Add a game with: Match (a regex on its name in the
-# game list), Name, Settings (setting name, suggested value) and Note (how to adjust it by eye).
+# Per-game HDR settings, shown in HDR display info while that game is running.
+#   Match     regex on the game's name in the game list (the first match wins)
+#   Settings  rows of (setting name, value). In a value, {peak} {paper} {ui} are the nits suggested
+#             for your monitor, and {paper80} {ui80} the same divided by 80, for sliders that count
+#             in scRGB steps (1.0 = 80 nits). A value can also be a scriptblock that gets the advice.
+#   Note      how to fine-tune it by eye, or anything else worth knowing.
+# Sources: each game's HDR notes on PCGamingWiki, plus player guides where the game's own sliders
+# aren't in nits. Add games here as they're researched.
 $HdrGameTips = @(
-    @{ Match = '^Cyberpunk 2077'; Name = 'Cyberpunk 2077'
-       Settings = @(, @('Tone-mapping midpoint', '1.0'))
-       Note = 'Lower it (0.6 to 0.8) for deeper blacks in a dark room; raise it (up to about 1.5) if the game looks too dark in a bright room.' }
+    @{ Match = '^Alan Wake (2|II)\b'
+       Settings = @(
+           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
+           @('HDR brightness', '{paper80}'),
+           @('HDR UI brightness', '{ui80}'))
+       Note = 'These sliders count in steps of 80 nits, so {paper80} is {paper} nits and {ui80} is {ui} nits. The game takes its peak brightness from Windows HDR Calibration, so calibrate first.' }
+    @{ Match = '^CONTROL Resonant'
+       Settings = @(
+           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
+           @('HDR brightness', '{paper} nits'),
+           @('HDR UI brightness', '{ui} nits'))
+       Note = 'The game tone-maps to the peak brightness from Windows HDR Calibration (or what the monitor reports), so calibrate first.' }
+    @{ Match = '^Control( Ultimate Edition)?$'
+       Settings = @(
+           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
+           @('Game brightness', '{paper} nits'),
+           @('UI brightness', '{ui} nits'))
+       Note = "Control's HDR looks flat by default. For more punch, close the game, open its renderer.ini settings file and change m_eHDRPreset from 0 to 1 or 2." }
+    @{ Match = '^Cyberpunk 2077'
+       Settings = @(
+           @('Maximum brightness', '{peak} nits'),
+           @('Paper white', '{paper} nits'),
+           @('Tone-mapping midpoint', '1.0'))
+       Note = 'Midpoint: lower it (0.6 to 0.8) for deeper blacks in a dark room; raise it (up to about 1.5) if the game looks too dark in a bright room.' }
+    @{ Match = '^DEATH STRANDING'
+       Settings = @(, @('Luminosity', 'Match your peak, {peak} nits'))
+       Note = "The HDR option only shows up in the game's settings while Windows HDR is on, which HDR Valet does as the game starts. Use the slider's on-screen guide." }
+    @{ Match = '^FINAL FANTASY VII REBIRTH'
+       Settings = @(, @('HDR luminance', '10 (the maximum)'))
+       Note = 'Players report that lowering luminance flattens the contrast. If the picture looks washed out, check that HDR was on before the game started.' }
+    @{ Match = '^FINAL FANTASY VII REMAKE'
+       Settings = @()
+       Note = "Use the game's own HDR brightness screen. Some indoor areas (Seventh Heaven, Cloud's apartment) look much brighter than the rest: that's the game, not your settings." }
+    @{ Match = '^Monster Hunter Wilds'
+       Settings = @(, @('Max luminance', { param($a) if ($a.Peak -and $a.Peak -le 500) { 'About 5' } else { 'About 7' } }))
+       Note = "Wilds' HDR sliders aren't in nits. Players start around 5 on HDR 400 screens and 7 on brighter ones, then adjust by eye. PCGamingWiki recommends the RenoDX mod, which makes the game's HDR much better." }
 )
+$HdrSliderHelp = ('Some games have an extra slider such as tone-mapping midpoint, exposure or HDR brightness. Lower means ' +
+    'darker mid-tones and deeper blacks; higher means brighter but flatter. Start at the default and adjust until dark ' +
+    'scenes are dark but you can still see into the shadows.')
+
+function Get-HdrGameTip([string]$game) {
+    if (-not $game) { return $null }
+    foreach ($t in $HdrGameTips) { if ($game -match $t.Match) { return $t } }
+    $null
+}
+
+# Fills in {peak} {paper} {ui} {paper80} {ui80} from the monitor's advice ($null if it has none).
+function Expand-HdrTipValue($v, $a) {
+    if ($v -is [scriptblock]) { return [string](& $v $a) }
+    if ($v -notmatch '\{') { return $v }
+    if (-not $a -or -not $a.Peak) { return $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $v.Replace('{peak}', "$($a.Peak)").Replace('{paper}', "$($a.PaperWhite)").Replace('{ui}', "$($a.UI)").
+       Replace('{paper80}', ($a.PaperWhite / 80).ToString('0.0#', $inv)).Replace('{ui80}', ($a.UI / 80).ToString('0.0#', $inv))
+}
 
 # Turns a monitor's peak brightness into starting points for a game's HDR settings.
 function Get-HdrAdvice($m) {
@@ -287,34 +345,61 @@ function Show-HdrInfoWindow {
         if ($script:hiForm.WindowState -eq 'Minimized') { $script:hiForm.WindowState = 'Normal' }
         $script:hiForm.Activate(); return
     }
-    $gfx = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $k = $gfx.DpiX / 96; $gfx.Dispose()
-    $S = { param($n) [int]($n * $k) }
-    $font = New-Object System.Drawing.Font('Segoe UI', 9.75)
-    $bold = New-Object System.Drawing.Font('Segoe UI', 9.75, [System.Drawing.FontStyle]::Bold)
-    $head = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
-    $gray = [System.Drawing.SystemColors]::GrayText
-    $maxW = & $S 520
-    $Pad = { param($l, $t, $r, $b) New-Object System.Windows.Forms.Padding (& $S $l), (& $S $t), (& $S $r), (& $S $b) }
-    $Label = {
-        param([string]$text, $f, $color, $margin)
-        $l = New-Object System.Windows.Forms.Label
-        $l.Text = $text; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size $maxW, 0
-        $l.Font = if ($f) { $f } else { $font }
-        if ($color) { $l.ForeColor = $color }
-        $l.Margin = if ($margin) { $margin } else { & $Pad 0 0 0 4 }
-        $l
-    }
-
     $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'HDR Valet - HDR display info'; $f.Font = $font
+    $f.Text = 'HDR Valet - HDR display info'; $f.Font = New-Object System.Drawing.Font('Segoe UI', 9.75)
     $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.StartPosition = 'CenterScreen'
     $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
     $ico = Join-Path $PSScriptRoot 'hdr-icon.ico'
     if (Test-Path $ico) { $f.Icon = New-Object System.Drawing.Icon $ico }
-    $script:hiForm = $f
-
     $root = New-Object System.Windows.Forms.FlowLayoutPanel
     $root.FlowDirection = 'TopDown'; $root.WrapContents = $false; $root.AutoSize = $true
+    $f.Controls.Add($root)
+    $script:hiForm = $f; $script:hiRoot = $root
+    $f.add_FormClosed({ $script:hiForm = $null })
+    Update-HdrInfoContent
+    $f.Show(); $f.Activate()
+}
+
+# Called every tick: rebuilds the window when a game starts or closes while it's open.
+function Sync-HdrInfoWindow {
+    if ($script:hiForm -and -not $script:hiForm.IsDisposed -and "$script:hiGame" -ne "$script:activeGame") { Update-HdrInfoContent }
+}
+
+function Update-HdrInfoContent {
+    $root = $script:hiRoot; $f = $script:hiForm
+    $game = $script:activeGame; $script:hiGame = $game
+    $gfx = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $k = $gfx.DpiX / 96; $gfx.Dispose()
+    $S = { param($n) [int]($n * $k) }
+    $font = $f.Font
+    $bold = New-Object System.Drawing.Font('Segoe UI', 9.75, [System.Drawing.FontStyle]::Bold)
+    $head = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
+    $gray = [System.Drawing.SystemColors]::GrayText
+    $accent = [System.Drawing.Color]::FromArgb(0, 102, 204)
+    $maxW = & $S 520
+    $Pad = { param($l, $t, $r, $b) New-Object System.Windows.Forms.Padding (& $S $l), (& $S $t), (& $S $r), (& $S $b) }
+    $Label = {
+        param([string]$text, $fnt, $color, $margin)
+        $l = New-Object System.Windows.Forms.Label
+        $l.Text = $text; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size $maxW, 0
+        $l.Font = if ($fnt) { $fnt } else { $font }
+        if ($color) { $l.ForeColor = $color }
+        $l.Margin = if ($margin) { $margin } else { & $Pad 0 0 0 4 }
+        $l
+    }
+    $Table = {
+        param($rows, $margin)
+        $t = New-Object System.Windows.Forms.TableLayoutPanel
+        $t.AutoSize = $true; $t.ColumnCount = 2; $t.Margin = $margin
+        foreach ($row in $rows) {
+            $t.Controls.Add((& $Label $row[0] $null $null (& $Pad 0 2 24 2)))
+            $t.Controls.Add((& $Label $row[1] $bold $null (& $Pad 0 2 0 2)))
+        }
+        $t
+    }
+    $mk = { param($text) $b = New-Object System.Windows.Forms.Button; $b.Text = $text; $b.AutoSize = $true; $b.Padding = & $Pad 6 2 6 2; $b }
+
+    $root.SuspendLayout()
+    $old = @($root.Controls); $root.Controls.Clear(); foreach ($c in $old) { $c.Dispose() }
     $root.Padding = & $Pad 16 12 16 12
 
     $hdrIds = @{}; foreach ($d in [HdrNative]::GetDisplays()) { if ($d.Supported) { $hdrIds[$d.Key] = $true } }
@@ -323,7 +408,6 @@ function Show-HdrInfoWindow {
     $items = @(foreach ($m in $monitors) { [pscustomobject]@{ M = $m; A = (Get-HdrAdvice $m) } })
     $needCal = @($items | Where-Object { -not $_.A.Calibrated }).Count -gt 0
     $calInstalled = [bool](Get-AppxPackage -Name 'MicrosoftCorporationII.WindowsHDRCalibration' -ErrorAction SilentlyContinue)
-    $mk = { param($text) $b = New-Object System.Windows.Forms.Button; $b.Text = $text; $b.AutoSize = $true; $b.Padding = & $Pad 6 2 6 2; $b }
     $calClick = { try { Start-HdrCalibration } catch { Write-Log "Could not open Windows HDR Calibration: $($_.Exception.Message)" } }
 
     if (-not $monitors.Count) {
@@ -343,6 +427,30 @@ function Show-HdrInfoWindow {
         $box.Controls.Add($bCalNow)
         $root.Controls.Add($box)
     }
+
+    if ($game -and $monitors.Count) {
+        # The game that's running: its own settings first, since that's why the window was opened mid-game.
+        $a = @($items | Where-Object { $_.A.Peak } | ForEach-Object { $_.A }) | Select-Object -First 1
+        $tip = Get-HdrGameTip $game
+        $root.Controls.Add((& $Label "Now playing: $game" $head $null (& $Pad 0 0 0 4)))
+        if ($tip) {
+            $rows = @(foreach ($r in $tip.Settings) { $v = Expand-HdrTipValue $r[1] $a; if ($v) { , @($r[0], $v) } })
+            if ($rows.Count) {
+                $root.Controls.Add((& $Label 'Set these in its HDR settings:' $null $null (& $Pad 0 0 0 4)))
+                $root.Controls.Add((& $Table $rows (& $Pad 12 0 0 4)))
+                foreach ($r in $rows) { [void]$copy.AppendLine("${game}: $($r[0].ToLower()) $($r[1])") }
+            }
+            $note = if ($a -and $a.Peak) { Expand-HdrTipValue $tip.Note $a } else { $tip.Note -replace '\{\w+\}', '?' }
+            $root.Controls.Add((& $Label $note $null $gray (& $Pad 0 0 0 14)))
+        } else {
+            $root.Controls.Add((& $Label ("No tips for this game yet: use the numbers below for its peak brightness, paper white " +
+                "and UI sliders.") $null $null (& $Pad 0 0 0 4)))
+            $root.Controls.Add((& $Label $HdrSliderHelp $null $gray (& $Pad 0 0 0 14)))
+        }
+    } elseif ($monitors.Count) {
+        $root.Controls.Add((& $Label 'Come back here while you are in a game to see the settings for that specific game.' $bold $accent (& $Pad 0 0 0 12)))
+    }
+
     foreach ($it in $items) {
         $m = $it.M; $a = $it.A
         $root.Controls.Add((& $Label $m.Name $head $null (& $Pad 0 0 0 2)))
@@ -352,16 +460,10 @@ function Show-HdrInfoWindow {
         $root.Controls.Add((& $Label $a.Source $null $gray (& $Pad 0 0 0 10)))
         if ($a.Peak) {
             $root.Controls.Add((& $Label "Set these in a game's HDR settings:" $null $null (& $Pad 0 0 0 4)))
-            $t = New-Object System.Windows.Forms.TableLayoutPanel
-            $t.AutoSize = $true; $t.ColumnCount = 2; $t.Margin = & $Pad 12 0 0 8
-            foreach ($row in @(
-                    @('Peak brightness (max luminance)', $a.Peak),
-                    @('Paper white', $a.PaperWhite),
-                    @('UI / HUD brightness', $a.UI))) {
-                $t.Controls.Add((& $Label $row[0] $null $null (& $Pad 0 2 24 2)))
-                $t.Controls.Add((& $Label "$($row[1]) nits" $bold $null (& $Pad 0 2 0 2)))
-            }
-            $root.Controls.Add($t)
+            $root.Controls.Add((& $Table @(
+                    @('Peak brightness (max luminance)', "$($a.Peak) nits"),
+                    @('Paper white', "$($a.PaperWhite) nits"),
+                    @('UI / HUD brightness', "$($a.UI) nits")) (& $Pad 12 0 0 8)))
             [void]$copy.AppendLine("$($m.Name): peak brightness $($a.Peak) nits, paper white $($a.PaperWhite) nits, UI brightness $($a.UI) nits")
             $root.Controls.Add((& $Label ("Paper white sets how bright normal scenes look: go a little higher in a bright room, lower in a dark one. " +
                 "If a game's sliders aren't in nits, use its own HDR calibration screen instead.") $null $gray (& $Pad 0 0 0 6)))
@@ -372,27 +474,6 @@ function Show-HdrInfoWindow {
                 "switch to the matching profile in Settings > System > Display > HDR.") $null $gray (& $Pad 0 0 0 6)))
         }
         $root.Controls.Add((& $Label '' $null $null (& $Pad 0 0 0 4)))
-    }
-    if ($monitors.Count) {
-        # Tips for other HDR sliders, for the games in the list that have them.
-        $names = @(); try { if (Test-Path $ListPath) { $names = @(Import-Csv $ListPath -Encoding UTF8 | ForEach-Object { $_.Name }) } } catch { }
-        $tips = @($HdrGameTips | Where-Object { $tip = $_; @($names | Where-Object { $_ -match $tip.Match }).Count })
-        $root.Controls.Add((& $Label 'Game tips' $head $null (& $Pad 0 0 0 2)))
-        $root.Controls.Add((& $Label ("Some games have an extra slider such as tone-mapping midpoint, exposure or HDR brightness. Lower " +
-            "means darker mid-tones and deeper blacks; higher means brighter but flatter. Start at the default and adjust until " +
-            "dark scenes are dark but you can still see into the shadows.") $null $gray (& $Pad 0 0 0 8)))
-        foreach ($tip in $tips) {
-            $root.Controls.Add((& $Label $tip.Name $bold $null (& $Pad 0 0 0 2)))
-            $t = New-Object System.Windows.Forms.TableLayoutPanel
-            $t.AutoSize = $true; $t.ColumnCount = 2; $t.Margin = & $Pad 12 0 0 2
-            foreach ($row in $tip.Settings) {
-                $t.Controls.Add((& $Label $row[0] $null $null (& $Pad 0 2 24 2)))
-                $t.Controls.Add((& $Label $row[1] $bold $null (& $Pad 0 2 0 2)))
-                [void]$copy.AppendLine("$($tip.Name): $($row[0].ToLower()) $($row[1])")
-            }
-            $root.Controls.Add($t)
-            $root.Controls.Add((& $Label $tip.Note $null $gray (& $Pad 12 0 0 8)))
-        }
     }
     $btns = New-Object System.Windows.Forms.FlowLayoutPanel
     $btns.AutoSize = $true; $btns.WrapContents = $false; $btns.Margin = & $Pad 0 4 0 0
@@ -406,9 +487,6 @@ function Show-HdrInfoWindow {
     }
     $btns.Controls.AddRange(@($bCopy, $bClose))
     $root.Controls.Add($btns)
-
-    $f.Controls.Add($root)
     $f.CancelButton = $bClose
-    $f.add_FormClosed({ $script:hiForm = $null })
-    $f.Show(); $f.Activate()
+    $root.ResumeLayout()
 }

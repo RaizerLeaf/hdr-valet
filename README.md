@@ -12,7 +12,7 @@ HDR Valet sits in the system tray as a small **HDR** icon. When a game with nati
 - **Handles launchers:** HDR doesn't flicker off when a launcher hands over to the actual game.
 - **Game list window:** tick or untick HDR per game, add games it can't find, search, and see which games have native HDR.
 - **Works with HDR mods, RTX HDR and Auto HDR:** RenoDX, Special K, NVIDIA RTX HDR and Windows Auto HDR all need Windows HDR on. Tick the game in the game list and HDR turns on for it like any native HDR game.
-- **HDR display info:** shows your monitor's real peak brightness (from your Windows HDR Calibration profile, or what the monitor reports) and suggests **peak brightness**, **paper white** and **UI brightness** to set in games. Game tips cover extra sliders like Cyberpunk 2077's tone-mapping midpoint. If your monitor isn't calibrated, it explains Windows HDR Calibration and opens it for you.
+- **HDR display info:** shows your monitor's real peak brightness (from your Windows HDR Calibration profile, or what the monitor reports) and suggests **peak brightness**, **paper white** and **UI brightness** to set in games. Open it while a game is running to see that game's own HDR settings, such as Cyberpunk 2077's tone-mapping midpoint. If your monitor isn't calibrated, it explains Windows HDR Calibration and opens it for you.
 - **Tells you about updates:** checks GitHub once a day for a new version and shows a notification with an **Update now** button. Nothing is downloaded until you click it; your game list and settings are kept.
 - **Looks after itself:** restarts itself if it ever stops, and remembers what it switched on, so HDR still turns off even after a restart mid-game.
 

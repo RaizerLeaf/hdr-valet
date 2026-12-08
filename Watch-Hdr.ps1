@@ -662,6 +662,7 @@ $script:timer.add_Tick({
 
         if ($script:scanProc -and $script:scanProc.HasExited) { Complete-Scan }
         Sync-GameListWindow
+        Sync-HdrInfoWindow
         Update-Calibration
         if ($script:libProc -and $script:libProc.HasExited) { Complete-LibraryUpdate }
         if ($script:updProc -and $script:updProc.HasExited) { Complete-UpdateCheck }

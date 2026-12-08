@@ -48,8 +48,10 @@ Right-click (or left-click) for the menu:
                                   your Windows HDR Calibration profile if you have one, otherwise
                                   what the monitor reports. If the monitor isn't calibrated it
                                   explains Windows HDR Calibration (free from Microsoft) and opens
-                                  it for you, with HDR on while it's open. Game tips cover extra
-                                  sliders such as Cyberpunk 2077's tone-mapping midpoint.
+                                  it for you, with HDR on while it's open. Open it while a game
+                                  is running to see that game's own HDR settings (for example
+                                  Cyberpunk 2077's tone-mapping midpoint); it updates when a game
+                                  starts or closes.
   Scan for new games              Checks for new games right now (it also does this by itself).
   Update HDR library now          Downloads the latest HDR game list right now (it also does
                                   this weekly). Hover to see when it last updated.
