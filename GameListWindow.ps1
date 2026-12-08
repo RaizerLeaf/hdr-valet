@@ -68,7 +68,7 @@ function Update-GameListFilter {
         $esc = ($q -replace "'", "''") -replace '([\[\]\*%])', '[$1]'
         $parts += "(Name LIKE '*$esc*' OR Launcher LIKE '*$esc*')"
     }
-    if ($script:glOnlyHdr.Checked) { $parts += 'HDR = true' }
+    if ($script:glOnlyHdr.Checked) { $parts += "Support IN ('Yes','Limited')" }
     $script:glTable.DefaultView.RowFilter = $parts -join ' AND '
     Update-GameListStatus
 }
@@ -200,7 +200,7 @@ function Show-GameListWindow {
     $top = New-Object System.Windows.Forms.FlowLayoutPanel
     $top.AutoSize = $true; $top.Dock = 'Fill'; $top.WrapContents = $false; $top.Margin = New-Object System.Windows.Forms.Padding 0
     $search = New-Object System.Windows.Forms.TextBox; $search.Width = & $S 280
-    $only = New-Object System.Windows.Forms.CheckBox; $only.Text = 'Only HDR games'; $only.AutoSize = $true
+    $only = New-Object System.Windows.Forms.CheckBox; $only.Text = 'Only Native HDR Games'; $only.AutoSize = $true
     $only.Margin = New-Object System.Windows.Forms.Padding (& $S 12), (& $S 4), 0, 0
     $top.Controls.AddRange(@($search, $only))
     $script:glSearch = $search; $script:glOnlyHdr = $only

@@ -39,7 +39,7 @@ Right-click (or left-click) for the menu:
   Turn HDR on now / off now       Manual switch. HDR you turn on by hand stays on until you turn
                                   it off, or until an HDR game you play closes.
   Edit game list                  A window listing your games: tick HDR for the ones that should
-                                  switch HDR on. Search, "Only HDR games", Add game... (pick the
+                                  switch HDR on. Search, "Only Native HDR Games", Add game... (pick the
                                   game's .exe for a game the scan can't find), and right-click a
                                   game to open its folder or go back to the automatic setting.
                                   Changes save as you make them.
