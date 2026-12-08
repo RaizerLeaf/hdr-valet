@@ -290,8 +290,10 @@ $HdrGameTips = @(
        Settings = @()
        Note = "Use the game's own HDR brightness screen. Some indoor areas (Seventh Heaven, Cloud's apartment) look much brighter than the rest: that's the game, not your settings." }
     @{ Match = '^Monster Hunter Wilds'
-       Settings = @(, @('Max luminance', { param($a) if ($a.Peak -and $a.Peak -le 500) { 'About 5' } else { 'About 7' } }))
-       Note = "Wilds' HDR sliders aren't in nits. Players start around 5 on HDR 400 screens and 7 on brighter ones, then adjust by eye. PCGamingWiki recommends the RenoDX mod, which makes the game's HDR much better." }
+       # Players report about 5 on 400-nit screens and 7 on 1000-nit ones: scale between (and a little past) those.
+       Settings = @(, @('Max luminance', { param($a) if (-not $a -or -not $a.Peak) { return 'About 7' }
+                                             "About $([Math]::Max(4, [Math]::Min(8, [Math]::Round(5 + ($a.Peak - 400) / 300))))" }))
+       Note = "Wilds' HDR sliders aren't in nits. Players use about 5 on 400-nit screens and 7 on 1000-nit ones; this is scaled to your screen, so adjust by eye from there. PCGamingWiki recommends the RenoDX mod, which makes the game's HDR much better." }
 )
 $HdrSliderHelp = ('Some games have an extra slider such as tone-mapping midpoint, exposure or HDR brightness. Lower means ' +
     'darker mid-tones and deeper blacks; higher means brighter but flatter. Start at the default and adjust until dark ' +
@@ -326,17 +328,50 @@ function Get-HdrAdvice($m) {
     } else {
         $src = "This monitor doesn't report its HDR brightness."
     }
-    if (-not $peak) { return [pscustomobject]@{ Peak = $null; PaperWhite = $null; UI = $null; Source = $src; Calibrated = $false } }
+    if (-not $peak) { return [pscustomobject]@{ Peak = $null; PaperWhite = $null; UI = $null; Source = $src; Calibrated = $false; Tier = $null; TrueBlack = $false; Notes = @() } }
     $r10 = { param($v) [int]([Math]::Round($v / 10) * 10) }
+
+    # Black level (calibration profile first, then the monitor's own report) and how bright it can
+    # keep the whole screen. OLEDs report (near) 0 nits; LCDs report something above that.
+    $black = if ($cal -and $m.ProfileMin -ge 0) { $m.ProfileMin } elseif ($m.EdidMin -ge 0) { $m.EdidMin } elseif ($m.DxgiHdrActive -and $m.DxgiMin -ge 0) { $m.DxgiMin } else { -1 }
+    $full = if ($m.EdidFull -gt 0) { $m.EdidFull } elseif ($m.DxgiHdrActive -and $m.DxgiFull -gt 0 -and $m.DxgiFull -lt $m.DxgiMax) { $m.DxgiFull } else { -1 }
+    $trueBlack = $black -ge 0 -and $black -le 0.005
+
+    # Closest VESA DisplayHDR tier (displayhdr.org): 400, 500, 600, 1000, 1400, plain or True Black.
+    $tierPeak = @(400, 500, 600, 1000, 1400 | Where-Object { $peak -ge $_ * 0.95 }) | Select-Object -Last 1
+    $tier = if (-not $tierPeak) { 'Below DisplayHDR 400' }
+            else { 'DisplayHDR ' + $(if ($trueBlack) { 'True Black ' } else { '' }) + $tierPeak + $(if ($peak -ge 1900) { ' or brighter' } else { '' }) }
+
     # Paper white: about a fifth of peak, kept between 100 and 250 nits (and at most half of peak),
-    # so normal scenes look right and highlights still have room to shine.
+    # so normal scenes look right and highlights still have room to shine. It also stays under what
+    # the screen can hold full-screen (OLEDs dim big bright areas), so bright scenes don't dim.
     $paper = [Math]::Min([Math]::Min(250, [Math]::Max(100, $peak * 0.2)), $peak / 2)
+    if ($full -gt 0) { $paper = [Math]::Max(100, [Math]::Min($paper, $full * 0.8)) }
+
+    $notes = @()
+    if (-not $trueBlack -and $peak -lt 500) {
+        $notes += ("Screens in the DisplayHDR 400 class can't dim parts of the picture, so HDR often looks washed out " +
+            "or grayer than SDR. If a game looks better without HDR, untick it in Edit game list.")
+    } elseif (-not $trueBlack -and $peak -lt 1000) {
+        $notes += ("Screens in this class dim the picture in zones, so bright things on a dark background can have a glow " +
+            "(blooming). If it's distracting, try the monitor's local dimming setting.")
+    }
+    if ($trueBlack -and $full -gt 0 -and $full -lt $peak * 0.5) {
+        $notes += ("Like most OLEDs, it can only keep about $(& $r10 $full) nits across the whole screen, so very bright " +
+            "full-screen scenes dim a little. That's normal.")
+    }
+    if ($peak -ge 1400) {
+        $notes += "Some games' peak brightness sliders stop at 1000 nits or so. If one doesn't go up to $(& $r10 $peak), set it to its maximum."
+    }
     [pscustomobject]@{
         Peak       = & $r10 $peak
         PaperWhite = & $r10 $paper
         UI         = & $r10 ($paper * 0.75)       # UI a bit dimmer than paper white: easier on the eyes and on OLEDs
         Source     = $src
         Calibrated = $cal
+        Tier       = $tier
+        TrueBlack  = $trueBlack
+        Notes      = $notes
     }
 }
 
@@ -441,6 +476,9 @@ function Update-HdrInfoContent {
                 foreach ($r in $rows) { [void]$copy.AppendLine("${game}: $($r[0].ToLower()) $($r[1])") }
             }
             $note = if ($a -and $a.Peak) { Expand-HdrTipValue $tip.Note $a } else { $tip.Note -replace '\{\w+\}', '?' }
+            if ($a -and $a.Peak -ge 1400 -and @($tip.Settings | Where-Object { "$($_[1])" -match '\{peak\}' }).Count) {
+                $note += " If a slider doesn't go up to $($a.Peak) nits, set it to its maximum."
+            }
             $root.Controls.Add((& $Label $note $null $gray (& $Pad 0 0 0 14)))
         } else {
             $root.Controls.Add((& $Label ("No tips for this game yet: use the numbers below for its peak brightness, paper white " +
@@ -456,6 +494,7 @@ function Update-HdrInfoContent {
         $root.Controls.Add((& $Label $m.Name $head $null (& $Pad 0 0 0 2)))
         if ($a.Peak) {
             $root.Controls.Add((& $Label "Peak brightness: $($a.Peak) nits" $bold $null (& $Pad 0 0 0 0)))
+            $root.Controls.Add((& $Label "Closest VESA tier: $($a.Tier)" $null $null (& $Pad 0 0 0 0)))
         }
         $root.Controls.Add((& $Label $a.Source $null $gray (& $Pad 0 0 0 10)))
         if ($a.Peak) {
@@ -467,6 +506,7 @@ function Update-HdrInfoContent {
             [void]$copy.AppendLine("$($m.Name): peak brightness $($a.Peak) nits, paper white $($a.PaperWhite) nits, UI brightness $($a.UI) nits")
             $root.Controls.Add((& $Label ("Paper white sets how bright normal scenes look: go a little higher in a bright room, lower in a dark one. " +
                 "If a game's sliders aren't in nits, use its own HDR calibration screen instead.") $null $gray (& $Pad 0 0 0 6)))
+            foreach ($n in $a.Notes) { $root.Controls.Add((& $Label $n $null $null (& $Pad 0 0 0 6))) }
         }
         if ($m.OtherProfiles.Count) {
             $others = ($m.OtherProfiles | ForEach-Object { $n, $v = $_ -split '\|'; "$([IO.Path]::GetFileNameWithoutExtension($n)) ($([int][double]$v) nits)" }) -join ', '
