@@ -27,7 +27,7 @@ function Import-GameListTable {
         if (Test-Path $ListPath) {
             foreach ($r in Import-Csv $ListPath -Encoding UTF8) {
                 $auto = if ($r.PSObject.Properties['AutoHDR']) { [string]$r.AutoHDR } else { '' }
-                [void]$t.Rows.Add([bool](Test-Yes $r.HDR), $r.Name, $r.Launcher, $r.Support, '', $auto, $r.InstallPath)
+                [void]$t.Rows.Add([bool](Test-Yes $r.HDR), $r.Name, $r.Launcher, $(if ($r.Support -eq 'Limited') { 'Yes' } else { $r.Support }), '', $auto, $r.InstallPath)
             }
         }
         $t.EndLoadData()
@@ -68,7 +68,7 @@ function Update-GameListFilter {
         $esc = ($q -replace "'", "''") -replace '([\[\]\*%])', '[$1]'
         $parts += "(Name LIKE '*$esc*' OR Launcher LIKE '*$esc*')"
     }
-    if ($script:glOnlyHdr.Checked) { $parts += "Support IN ('Yes','Limited')" }
+    if ($script:glOnlyHdr.Checked) { $parts += "Support = 'Yes'" }
     $script:glTable.DefaultView.RowFilter = $parts -join ' AND '
     Update-GameListStatus
 }

@@ -27,8 +27,7 @@ try {
             $ids = ''
             $a = [regex]::Match($it, 'Steam AppID:</span>(.*?)(,\s*<span class="cargoFieldName">HDR|\)\s*$)', 'Singleline')
             if ($a.Success) { $ids = (([regex]::Matches(($a.Groups[1].Value -replace '<[^>]+>', ' ' -replace '&#\d+;', ' '), '\d+') | ForEach-Object { $_.Value }) -join ' ') }
-            $h = [regex]::Match($it, 'HDR:</span>\s*([^)<]+)').Groups[1].Value.Trim().ToLowerInvariant()
-            $support = if ($h -eq 'limited') { 'Limited' } else { 'Yes' }
+            $support = 'Yes'   # PCGamingWiki's "limited" still means the game has its own HDR mode
             $rows.Add([pscustomobject]@{ Name = $name; SteamAppIds = $ids; Support = $support })
             $n++
         }

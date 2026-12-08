@@ -180,6 +180,7 @@ foreach ($row in $existing.Values) {
     } else { $removed++ }
 }
 
+foreach ($o in $out) { if ($o.Support -eq 'Limited') { $o.Support = 'Yes' } }
 $new = $out | Sort-Object Name | Select-Object HDR, Name, Launcher, Support, AutoHDR, InstallPath | ConvertTo-Csv -NoTypeInformation
 # If the list was edited (e.g. in the game list window) while this scan ran, don't overwrite it:
 # say so, and the tray app scans again from the edited list.

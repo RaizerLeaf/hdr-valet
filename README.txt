@@ -67,7 +67,7 @@ Right-click (or left-click) for the menu:
 Files
 -----
 hdr-games.csv           Your installed games. HDR = Yes/No decides whether HDR switches on.
-                          Support  native HDR support (Yes, Limited, No, Mod needed, Unknown, Not listed)
+                          Support  native HDR support (Yes, No, Mod needed, Unknown, Not listed)
                           AutoHDR  what the automatic check decided. If you change HDR yourself so it
                                    differs from AutoHDR, your choice is kept from then on.
                         Changes take effect within a couple of seconds; no restart needed.
