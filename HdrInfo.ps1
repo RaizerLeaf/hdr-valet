@@ -494,7 +494,7 @@ function Update-HdrInfoContent {
         $root.Controls.Add((& $Label $m.Name $head $null (& $Pad 0 0 0 2)))
         if ($a.Peak) {
             $root.Controls.Add((& $Label "Peak brightness: $($a.Peak) nits" $bold $null (& $Pad 0 0 0 0)))
-            $root.Controls.Add((& $Label "Closest VESA tier: $($a.Tier)" $null $null (& $Pad 0 0 0 0)))
+            $root.Controls.Add((& $Label $(if ($a.Tier -like 'Below*') { 'Performs below DisplayHDR 400 in its current mode' } else { "Performs like: $($a.Tier) (in its current mode, not its official rating)" }) $null $null (& $Pad 0 0 0 0)))
         }
         $root.Controls.Add((& $Label $a.Source $null $gray (& $Pad 0 0 0 10)))
         if ($a.Peak) {
