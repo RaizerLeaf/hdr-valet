@@ -12,6 +12,7 @@ HDR Valet sits in the system tray as a small **HDR** icon. When a game with nati
 - **Handles launchers:** HDR doesn't flicker off when a launcher hands over to the actual game.
 - **Game list window:** tick or untick HDR per game, add games it can't find, search, and see which games have native HDR.
 - **HDR display info:** shows your monitor's real peak brightness (from your Windows HDR Calibration profile, or what the monitor reports) and suggests **peak brightness**, **paper white** and **UI brightness** to set in games. If your monitor isn't calibrated, it explains Windows HDR Calibration and opens it for you.
+- **Tells you about updates:** checks GitHub once a day for a new version and shows a notification with an **Update now** button. Nothing is downloaded until you click it; your game list and settings are kept.
 - **Looks after itself:** restarts itself if it ever stops, and remembers what it switched on, so HDR still turns off even after a restart mid-game.
 
 ## Install
@@ -37,6 +38,7 @@ Right-click (or left-click) the **HDR** tray icon:
 | HDR display info | Your monitor's brightness and suggested in-game HDR settings. |
 | Scan for new games | Check for new games now (it also does this by itself). |
 | Update HDR library now | Download the latest HDR game list now (it also does this weekly). |
+| Check for updates | See if there's a newer HDR Valet (it also checks daily). When there is, **Update to v…** appears at the top of the menu. |
 | Open log | What it did and when. |
 | Show notifications | HDR on/off and new-game notifications. |
 | Exit | Close it until you restart the PC or open it from the Start menu. |

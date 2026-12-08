@@ -29,6 +29,7 @@ if ($Uninstall) {
     Remove-OldName
     Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Valet.lnk') -ErrorAction SilentlyContinue
     Remove-Item 'HKCU:\Software\Classes\AppUserModelId\HDRValet' -Recurse -ErrorAction SilentlyContinue
+    Remove-Item 'HKCU:\Software\Classes\hdrvalet' -Recurse -ErrorAction SilentlyContinue   # Update now link
     "Removed '$TaskName', its Start menu entry, and stopped the watcher."
     return
 }

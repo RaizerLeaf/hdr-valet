@@ -12,6 +12,9 @@ param(
     [switch]$Auto
 )
 
+$AppVersion = '1.1.0'          # must match the GitHub release tag (v1.1.0) when publishing
+$UpdateRepo = 'RaizerLeaf/hdr-valet'
+
 $ExitFlag = Join-Path $PSScriptRoot 'exited.flag'
 if (Test-Path $ExitFlag) {
     if ($Auto) {
@@ -130,11 +133,20 @@ function Write-Log([string]$msg) {
     } catch { }
 }
 
-# Settings (only the notifications choice is remembered)
+# Settings: the notifications choice, and which update version you were already told about
 $SettingsPath = Join-Path $PSScriptRoot 'settings.json'
 $script:Notifications = $true
-try { if (Test-Path $SettingsPath) { $script:Notifications = [bool](Get-Content $SettingsPath -Raw | ConvertFrom-Json).Notifications } } catch { }
-function Save-Settings { try { @{ Notifications = $script:Notifications } | ConvertTo-Json | Set-Content $SettingsPath -Encoding UTF8 } catch { } }
+$script:NotifiedVersion = ''
+try {
+    if (Test-Path $SettingsPath) {
+        $s = Get-Content $SettingsPath -Raw | ConvertFrom-Json
+        $script:Notifications = [bool]$s.Notifications
+        if ($s.PSObject.Properties['NotifiedVersion']) { $script:NotifiedVersion = [string]$s.NotifiedVersion }
+    }
+} catch { }
+function Save-Settings {
+    try { @{ Notifications = $script:Notifications; NotifiedVersion = $script:NotifiedVersion } | ConvertTo-Json | Set-Content $SettingsPath -Encoding UTF8 } catch { }
+}
 
 # Helper programs that live inside game folders but aren't the game.
 $Excludes = @('\_CommonRedist\', '\CommonRedist\', '\Redist\', '\__Installer\', '\Installer\', '\DirectX\',
@@ -178,6 +190,13 @@ function Initialize-Toasts {
         if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
         Set-ItemProperty $key -Name DisplayName -Value 'HDR Valet'
         Set-ItemProperty $key -Name IconUri -Value $png
+        # hdrvalet://update link, used by the "Update now" button in update notifications.
+        $exe = Join-Path $PSScriptRoot 'HDRValet.exe'
+        $proto = 'HKCU:\Software\Classes\hdrvalet'
+        if (-not (Test-Path "$proto\shell\open\command")) { New-Item "$proto\shell\open\command" -Force | Out-Null }
+        Set-Item $proto -Value 'URL:HDR Valet'
+        Set-ItemProperty $proto -Name 'URL Protocol' -Value ''
+        Set-Item "$proto\shell\open\command" -Value "`"$exe`" --update"
         [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
         [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
         $script:toaster = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($AppId)
@@ -200,12 +219,18 @@ function Install-StartMenuShortcut {
     } catch { Write-Log "Could not add the Start menu shortcut: $($_.Exception.Message)" }
 }
 
-function Send-Toast([string]$title, [string]$text) {
+# $buttons: optional @(@('Button text', 'link'), ...); clicking a button opens its link.
+function Send-Toast([string]$title, [string]$text, $buttons = $null) {
     if ($script:toaster) {
         try {
             $e = [System.Security.SecurityElement]
+            $actions = ''
+            if ($buttons) {
+                $actions = '<actions>' + (($buttons | ForEach-Object {
+                    "<action content='$($e::Escape($_[0]))' activationType='protocol' arguments='$($e::Escape($_[1]))'/>" }) -join '') + '</actions>'
+            }
             $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-            $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$($e::Escape($title))</text><text>$($e::Escape($text))</text></binding></visual></toast>")
+            $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$($e::Escape($title))</text><text>$($e::Escape($text))</text></binding></visual>$actions</toast>")
             $script:toaster.Show([Windows.UI.Notifications.ToastNotification]::new($xml))
             return
         } catch { Write-Log "Notification failed: $($_.Exception.Message)" }
@@ -354,6 +379,9 @@ $menu = New-Object System.Windows.Forms.ContextMenuStrip
 
 $miStatus = $menu.Items.Add('')
 $miStatus.Enabled = $false
+$miUpdate = $menu.Items.Add('')          # "Update to v1.2.0...": only shown when an update is available
+$miUpdate.Visible = $false
+$miUpdate.Font = New-Object System.Drawing.Font($menu.Font, [System.Drawing.FontStyle]::Bold)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $miPause  = $menu.Items.Add('Pause auto-switching')
 $miToggle = $menu.Items.Add('Turn HDR on now')
@@ -362,6 +390,7 @@ $miEdit   = $menu.Items.Add('Edit game list')
 $miInfo   = $menu.Items.Add('HDR display info')
 $miScan   = $menu.Items.Add('Scan for new games')
 $miLib    = $menu.Items.Add('Update HDR library now')
+$miCheck  = $menu.Items.Add('Check for updates')
 $miLog    = $menu.Items.Add('Open log')
 $miNotify = $menu.Items.Add('Show notifications')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
@@ -376,6 +405,8 @@ $menu.add_Opening({
     $miScan.Enabled = -not $script:scanProc
     $miLib.Enabled = -not $script:libProc
     $miLib.ToolTipText = 'HDR game list from PCGamingWiki (CC BY-NC-SA 3.0). Last updated ' + (Get-LibraryAge)
+    $miCheck.Enabled = -not $script:updProc
+    $miCheck.ToolTipText = "You have HDR Valet v$AppVersion"
     Update-Tray
 })
 
@@ -541,6 +572,56 @@ function Complete-LibraryUpdate {
 
 $miLib.add_Click({ Start-LibraryUpdate $true })
 
+# ---- App updates: ask GitHub once a day whether there's a newer release (nothing is downloaded) ----
+$script:updProc = $null
+$script:updManual = $false
+$script:nextUpdateCheck = (Get-Date).AddMinutes(2)
+function Start-UpdateCheck([bool]$manual) {
+    if ($script:updProc) { return }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Check-Update.ps1')`" -CurrentVersion $AppVersion -Repo $UpdateRepo"
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $script:updProc = [System.Diagnostics.Process]::Start($psi)
+        $script:updManual = $manual
+    } catch { Write-Log "Update check failed to start: $($_.Exception.Message)" }
+}
+function Complete-UpdateCheck {
+    $out = $script:updProc.StandardOutput.ReadToEnd().Trim()
+    $script:updProc.Dispose(); $script:updProc = $null
+    $line = @($out -split "`r?`n" | Where-Object { $_ -match '^(UPDATE|UP_TO_DATE)' }) | Select-Object -Last 1
+    if ($line -like 'UPDATE: *') {
+        $v, $page = ($line -replace '^UPDATE:\s*', '') -split '\|', 2
+        $script:nextUpdateCheck = (Get-Date).AddDays(1)
+        $miUpdate.Text = "Update to v$v..."; $miUpdate.ToolTipText = "You have v$AppVersion. Downloads and installs v$v from GitHub."
+        $miUpdate.Visible = $true
+        # Tell you once per new version (the menu item stays until you update), or whenever you ask.
+        if ($script:updManual -or ($v -ne $script:NotifiedVersion -and $script:Notifications)) {
+            Write-Log "Update available: v$v (you have v$AppVersion)"
+            Send-Toast "HDR Valet $v is available" "You have v$AppVersion. Update now, or later from the HDR tray menu." @(
+                @('Update now', 'hdrvalet://update'), @("What's new", $page))
+            $script:NotifiedVersion = $v; Save-Settings
+        }
+    } elseif ($line -like 'UP_TO_DATE:*') {
+        $script:nextUpdateCheck = (Get-Date).AddDays(1)
+        $miUpdate.Visible = $false
+        if ($script:updManual) { Send-Toast 'HDR Valet is up to date' "You have the latest version, v$AppVersion." }
+    } else {
+        $why = if ($out) { ($out -split "`r?`n")[-1] -replace '^UPDATE_FAILED:\s*', '' } else { 'no result' }
+        $script:nextUpdateCheck = (Get-Date).AddHours(6)
+        if ($script:updManual) { Send-Toast "Couldn't check for updates" "$why. It will try again later." }
+    }
+    $script:updManual = $false
+}
+$miCheck.add_Click({ Start-UpdateCheck $true })
+$miUpdate.add_Click({
+    try {
+        Write-Log 'Update started from the tray menu'
+        Start-Process (Join-Path $PSScriptRoot 'HDRValet.exe') -ArgumentList '--update'
+    } catch { Write-Log "Could not start the update: $($_.Exception.Message)" }
+})
+
 $miExit.add_Click({
     Write-Log 'Exited from tray menu'
     try { Set-Content $ExitFlag (Get-Date -Format o) } catch { }
@@ -583,6 +664,8 @@ $script:timer.add_Tick({
         Sync-GameListWindow
         Update-Calibration
         if ($script:libProc -and $script:libProc.HasExited) { Complete-LibraryUpdate }
+        if ($script:updProc -and $script:updProc.HasExited) { Complete-UpdateCheck }
+        if (-not $script:updProc -and -not $script:activeGame -and (Get-Date) -ge $script:nextUpdateCheck) { Start-UpdateCheck $false }   # never mid-game
         if (-not $script:libProc -and -not $script:scanProc -and -not $script:activeGame -and
             ((Get-Date) - (Get-LibraryUpdated)).TotalDays -ge $LibraryDays -and (Get-Date) -ge $script:libRetryAt) {
             Start-LibraryUpdate $false

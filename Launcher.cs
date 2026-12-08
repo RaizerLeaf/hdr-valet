@@ -14,6 +14,15 @@ static class HdrValetLauncher
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
                                  @"WindowsPowerShell\v1.0\powershell.exe");
+
+        // "HDRValet.exe --update" (from the notification's Update now button): run the updater and exit,
+        // so this exe isn't in use while the update rebuilds it.
+        if (args.Length > 0 && args[0] == "--update") {
+            var u = new ProcessStartInfo(ps, "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "Update-App.ps1") + "\"");
+            u.UseShellExecute = false; u.CreateNoWindow = true; u.WorkingDirectory = dir;
+            Process.Start(u).Dispose();
+            return 0;
+        }
         string arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + Path.Combine(dir, "Watch-Hdr.ps1") + "\"";
         foreach (string a in args) arguments += " \"" + a.Replace("\"", "") + "\"";
 

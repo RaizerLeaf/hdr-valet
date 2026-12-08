@@ -52,6 +52,13 @@ Right-click (or left-click) for the menu:
   Scan for new games              Checks for new games right now (it also does this by itself).
   Update HDR library now          Downloads the latest HDR game list right now (it also does
                                   this weekly). Hover to see when it last updated.
+  Check for updates               Asks GitHub whether there's a newer HDR Valet (it also does this
+                                  once a day, never mid-game). Nothing is downloaded. If there is
+                                  one you get a notification with Update now / What's new buttons,
+                                  and "Update to v..." appears at the top of this menu.
+  Update to v...                  Downloads the new version from GitHub, checks it, installs it over
+                                  this folder (your game list, settings and a newer HDR library are
+                                  kept) and restarts HDR Valet.
   Open log                        What it did and when.
   Show notifications              HDR on/off and new-game notifications. Remembered.
   Exit                            Closes it until you restart the PC, or until you open
@@ -69,7 +76,9 @@ hdr-library.csv         Games with native HDR (used to decide HDR for new games)
 DATA-LICENSE.txt        The license and credit for hdr-library.csv.
 Update-Library.ps1      Downloads hdr-library.csv. A failed or incomplete download never replaces it.
 Scan-Games.ps1          Finds installed games and updates hdr-games.csv.
-HDRValet.exe       Starts the tray app with no window. Built from Launcher.cs by
+Check-Update.ps1        Asks GitHub for the latest release version (downloads nothing).
+Update-App.ps1          Downloads and installs a new version, only when you choose Update.
+HDRValet.exe            Starts the tray app with no window. Built from Launcher.cs by
                         Build-Launcher.ps1 (run by Install-HdrWatcher.ps1), which also draws
                         the app icon: the tray icon's green HDR letters.
 Watch-Hdr.ps1           The tray app.
@@ -82,7 +91,7 @@ Uninstall.cmd           Double-click to remove it.
 Install-HdrWatcher.ps1  Sets up the login task and (re)starts the tray app.
                         Run with -Uninstall to remove it.
 hdr-icon.png/.ico       Icons for notifications and the app.
-settings.json           Remembers the notifications choice.
+settings.json           Remembers the notifications choice and which update you were told about.
 state.json              Which displays it turned HDR on for (only while a game is running).
 exited.flag             Left by Exit so the auto-restart stays off until you restart the PC.
 watcher.log             What it did and when.
