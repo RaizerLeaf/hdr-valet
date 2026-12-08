@@ -1,4 +1,4 @@
-# The "Edit game list" window for HDR Auto Switch: a list of your games with an HDR tick box each.
+# The "Edit game list" window for HDR Valet: a list of your games with an HDR tick box each.
 # Dot-sourced by Watch-Hdr.ps1 (uses its $ListPath, Write-Log and Start-Scan). Changes are saved to
 # hdr-games.csv as soon as you make them; the window reloads by itself when a scan changes the list.
 
@@ -173,7 +173,7 @@ function Show-GameListWindow {
     $S = { param($n) [int]($n * $script:glScale) }
 
     $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'HDR Auto Switch - Games'
+    $f.Text = 'HDR Valet - Games'
     $f.Font = New-Object System.Drawing.Font('Segoe UI', 9.75)
     $f.Size = New-Object System.Drawing.Size (& $S 860), (& $S 600)
     $f.MinimumSize = New-Object System.Drawing.Size (& $S 560), (& $S 360)

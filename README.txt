@@ -1,4 +1,4 @@
-HDR Auto Switch
+HDR Valet
 ===============
 
 Turns Windows HDR on while an HDR game is running, and back off once it closes (right away after a
@@ -6,7 +6,7 @@ play session; something that closes within 30 seconds of starting, usually a lau
 8-second grace period). HDR is only for games: if it was already on when a game started, it's
 left alone while you play and turned off when the game closes too.
 It starts when you log in and lives in the system tray, with no window. To open it yourself,
-double-click HDRAutoSwitch.exe in this folder, or search the Start menu for "HDR Auto Switch".
+double-click HDRValet.exe in this folder, or search the Start menu for "HDR Valet".
 Opening it while it's already running does nothing.
 
 It looks after itself: if it ever closes unexpectedly it starts again within 5 minutes, and if it
@@ -55,7 +55,7 @@ Right-click (or left-click) for the menu:
   Open log                        What it did and when.
   Show notifications              HDR on/off and new-game notifications. Remembered.
   Exit                            Closes it until you restart the PC, or until you open
-                                  "HDR Auto Switch" from the Start menu.
+                                  "HDR Valet" from the Start menu.
 
 Files
 -----
@@ -67,7 +67,7 @@ hdr-games.csv           Your installed games. HDR = Yes/No decides whether HDR s
 hdr-library.csv         Games with native HDR (used to decide HDR for new games).
 Update-Library.ps1      Downloads hdr-library.csv. A failed or incomplete download never replaces it.
 Scan-Games.ps1          Finds installed games and updates hdr-games.csv.
-HDRAutoSwitch.exe       Starts the tray app with no window. Built from Launcher.cs by
+HDRValet.exe       Starts the tray app with no window. Built from Launcher.cs by
                         Build-Launcher.ps1 (run by Install-HdrWatcher.ps1), which also draws
                         the app icon: the tray icon's amber HDR letters.
 Watch-Hdr.ps1           The tray app.
@@ -83,12 +83,12 @@ state.json              Which displays it turned HDR on for (only while a game i
 exited.flag             Left by Exit so the auto-restart stays off until you restart the PC.
 watcher.log             What it did and when.
 
-Commands (PowerShell)
----------------------
-Reinstall / restart it (e.g. after editing the scripts; also rebuilds HDRAutoSwitch.exe):
-  powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\HDRAutoSwitch\Install-HdrWatcher.ps1"
+Commands (PowerShell, run in this folder)
+-----------------------------------------
+Install, or reinstall / restart it (e.g. after editing the scripts; also rebuilds HDRValet.exe):
+  powershell -ExecutionPolicy Bypass -File .\Install-HdrWatcher.ps1
 Uninstall:
-  powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\HDRAutoSwitch\Install-HdrWatcher.ps1" -Uninstall
+  powershell -ExecutionPolicy Bypass -File .\Install-HdrWatcher.ps1 -Uninstall
 
 Adding a game the scan can't find: Edit game list > Add game..., or add a row to hdr-games.csv
 with Launcher set to Manual, HDR set to Yes, and InstallPath set to the game's folder.

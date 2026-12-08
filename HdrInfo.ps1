@@ -1,4 +1,4 @@
-# HDR display info for HDR Auto Switch: reads each HDR monitor's brightness (from its Windows HDR color
+# HDR display info for HDR Valet: reads each HDR monitor's brightness (from its Windows HDR color
 # profile, e.g. the one Windows HDR Calibration makes, otherwise from what the monitor reports to games)
 # and suggests in-game HDR settings. Dot-source it; the window needs Watch-Hdr.ps1's Write-Log.
 
@@ -297,7 +297,7 @@ function Show-HdrInfoWindow {
     }
 
     $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'HDR Auto Switch - HDR display info'; $f.Font = $font
+    $f.Text = 'HDR Valet - HDR display info'; $f.Font = $font
     $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.StartPosition = 'CenterScreen'
     $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
     $ico = Join-Path $PSScriptRoot 'hdr-icon.ico'
@@ -327,7 +327,7 @@ function Show-HdrInfoWindow {
         $box.BackColor = [System.Drawing.Color]::FromArgb(255, 244, 214); $box.Padding = & $Pad 12 10 12 10; $box.Margin = & $Pad 0 0 0 14
         $box.Controls.Add((& $Label 'Calibrate your monitor for accurate numbers' $bold $null (& $Pad 0 0 0 4)))
         $box.Controls.Add((& $Label ("Windows HDR Calibration is a free app from Microsoft. In about 5 minutes you adjust a few test " +
-            "patterns, and it saves what your screen can really show as a color profile. HDR Auto Switch reads that " +
+            "patterns, and it saves what your screen can really show as a color profile. HDR Valet reads that " +
             "profile, and many games use it too. HDR is turned on while it's open.") $null $null (& $Pad 0 0 0 8)))
         $bCalNow = & $mk $(if ($calInstalled) { 'Calibrate now' } else { 'Get it from the Microsoft Store (free)' })
         $bCalNow.add_Click($calClick)

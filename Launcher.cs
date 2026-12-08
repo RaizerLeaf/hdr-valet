@@ -1,4 +1,4 @@
-// HDRAutoSwitch.exe: starts Watch-Hdr.ps1 with no window at all.
+// HDRValet.exe: starts Watch-Hdr.ps1 with no window at all.
 // (Windows Terminal ignores PowerShell's -WindowStyle Hidden and shows an empty window, and closing
 // that window closes the app. Starting PowerShell from this windowless program avoids both.)
 // Built by Install-HdrWatcher.ps1.
@@ -6,7 +6,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 
-static class HdrAutoSwitchLauncher
+static class HdrValetLauncher
 {
     [STAThread]
     static int Main(string[] args)

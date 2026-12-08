@@ -1,9 +1,9 @@
-# Builds HDRAutoSwitch.exe (the windowless launcher, from Launcher.cs) with the app icon: the tray
+# Builds HDRValet.exe (the windowless launcher, from Launcher.cs) with the app icon: the tray
 # icon's amber "HDR" letters, drawn sharp at every standard icon size. Also writes hdr-icon.ico.
 # Run by Install-HdrWatcher.ps1 under Windows PowerShell 5.1.
 Add-Type -AssemblyName System.Drawing
 
-$exe = Join-Path $PSScriptRoot 'HDRAutoSwitch.exe'
+$exe = Join-Path $PSScriptRoot 'HDRValet.exe'
 $ico = Join-Path $PSScriptRoot 'hdr-icon.ico'
 
 # Same pixel letters as the tray icon in Watch-Hdr.ps1 (4 wide x 9 tall, scaled by whole pixels).

@@ -1,4 +1,4 @@
-# HDR Auto Switch: tray app that turns Windows HDR on while a game marked HDR=Yes in hdr-games.csv is
+# HDR Valet: tray app that turns Windows HDR on while a game marked HDR=Yes in hdr-games.csv is
 # running, and back off once it closes. Displays that already had HDR on are left alone.
 param(
     [string]$ListPath = (Join-Path $PSScriptRoot 'hdr-games.csv'),
@@ -29,7 +29,7 @@ trap {
 . (Join-Path $PSScriptRoot 'HdrDisplay.ps1')
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\HDRAutoSwitchWatcher')
+$mutex = New-Object System.Threading.Mutex($false, 'Local\HDRValetWatcher')
 $owned = $false
 for ($i = 0; $i -lt 10 -and -not $owned; $i++) {
     try { $owned = $mutex.WaitOne(500) } catch [System.Threading.AbandonedMutexException] { $owned = $true }  # previous copy was killed
@@ -164,8 +164,8 @@ function Get-GameName([string]$exePath) {
     return [IO.Path]::GetFileNameWithoutExtension($exePath)
 }
 
-# ---- Notifications: Windows notifications shown as "HDR Auto Switch" (tray balloons as a fallback) ----
-$AppId = 'HDRAutoSwitch'
+# ---- Notifications: Windows notifications shown as "HDR Valet" (tray balloons as a fallback) ----
+$AppId = 'HDRValet'
 $script:toaster = $null
 function Initialize-Toasts {
     try {
@@ -176,18 +176,18 @@ function Initialize-Toasts {
         }
         $key = "HKCU:\Software\Classes\AppUserModelId\$AppId"
         if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
-        Set-ItemProperty $key -Name DisplayName -Value 'HDR Auto Switch'
+        Set-ItemProperty $key -Name DisplayName -Value 'HDR Valet'
         Set-ItemProperty $key -Name IconUri -Value $png
         [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
         [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
         $script:toaster = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($AppId)
     } catch { Write-Log "Notifications fall back to tray balloons: $($_.Exception.Message)" }
 }
-# Start menu entry "HDR Auto Switch" to launch the app by hand (does nothing if it's already running).
+# Start menu entry "HDR Valet" to launch the app by hand (does nothing if it's already running).
 function Install-StartMenuShortcut {
     try {
-        $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Auto Switch.lnk'
-        $exe = Join-Path $PSScriptRoot 'HDRAutoSwitch.exe'   # windowless launcher with the app icon, built by Build-Launcher.ps1
+        $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Valet.lnk'
+        $exe = Join-Path $PSScriptRoot 'HDRValet.exe'   # windowless launcher with the app icon, built by Build-Launcher.ps1
         if (-not (Test-Path $exe)) { return }
         $sh = New-Object -ComObject WScript.Shell
         $s = $sh.CreateShortcut($lnk)
@@ -195,7 +195,7 @@ function Install-StartMenuShortcut {
             $s.TargetPath = $exe; $s.Arguments = ''; $s.WorkingDirectory = $PSScriptRoot
             $s.IconLocation = "$exe,0"; $s.WindowStyle = 1; $s.Description = 'Turns Windows HDR on for HDR games'
             $s.Save()
-            Write-Log 'Added "HDR Auto Switch" to the Start menu'
+            Write-Log 'Added "HDR Valet" to the Start menu'
         }
     } catch { Write-Log "Could not add the Start menu shortcut: $($_.Exception.Message)" }
 }
@@ -329,7 +329,7 @@ $script:shownState = ''
 $script:scanProc = $null
 
 function Get-StatusText {
-    if ($script:paused) { return 'HDR Auto Switch: paused' }
+    if ($script:paused) { return 'HDR Valet: paused' }
     if ($script:activeGame) { return "HDR On: $($script:activeGame)" }
     if ($script:hdrOn) { return 'HDR On' }
     return ('HDR Off - watching {0} games' -f $script:folders.Count)
@@ -612,7 +612,7 @@ $script:timer.add_Tick({
                 Restore-Sdr $closed
             } elseif (-not $script:activeGame -and $script:turnedOn.Count) {
                 # HDR was switched on for a game that closed while the app wasn't running.
-                Write-Log 'A game closed while HDR Auto Switch was not running'
+                Write-Log 'A game closed while HDR Valet was not running'
                 Restore-Sdr ''
             }
         }

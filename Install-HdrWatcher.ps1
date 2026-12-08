@@ -3,12 +3,21 @@
 #   Uninstall:  powershell -ExecutionPolicy Bypass -File Install-HdrWatcher.ps1 -Uninstall
 param([switch]$Uninstall)
 
-$TaskName = 'HDR Auto Switch'
-$Launcher = Join-Path $PSScriptRoot 'HDRAutoSwitch.exe'
+$TaskName = 'HDR Valet'
+$Launcher = Join-Path $PSScriptRoot 'HDRValet.exe'
+
+# Removes what the app left behind under its old name, HDR Auto Switch.
+function Remove-OldName {
+    Stop-ScheduledTask -TaskName 'HDR Auto Switch' -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'HDR Auto Switch' -Confirm:$false -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Auto Switch.lnk') -ErrorAction SilentlyContinue
+    Remove-Item 'HKCU:\Software\Classes\AppUserModelId\HDRAutoSwitch' -Recurse -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $PSScriptRoot 'HDRAutoSwitch.exe') -ErrorAction SilentlyContinue
+}
 
 function Stop-Watcher {
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    Get-Process HDRAutoSwitch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-Process HDRValet, HDRAutoSwitch -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
         Where-Object { $_.CommandLine -like '*Watch-Hdr.ps1*' } |
         ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; Wait-Process -Id $_.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
@@ -17,15 +26,17 @@ function Stop-Watcher {
 if ($Uninstall) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
     Stop-Watcher
-    Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Auto Switch.lnk') -ErrorAction SilentlyContinue
-    Remove-Item 'HKCU:\Software\Classes\AppUserModelId\HDRAutoSwitch' -Recurse -ErrorAction SilentlyContinue
+    Remove-OldName
+    Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Valet.lnk') -ErrorAction SilentlyContinue
+    Remove-Item 'HKCU:\Software\Classes\AppUserModelId\HDRValet' -Recurse -ErrorAction SilentlyContinue
     "Removed '$TaskName', its Start menu entry, and stopped the watcher."
     return
 }
 
 Stop-Watcher   # the launcher can't be rebuilt while it's running
+Remove-OldName
 
-# Build the windowless launcher (HDRAutoSwitch.exe, with the HDR app icon). It runs Watch-Hdr.ps1 with
+# Build the windowless launcher (HDRValet.exe, with the HDR app icon). It runs Watch-Hdr.ps1 with
 # no window, so there's no empty terminal window that closes the app when you close it.
 & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Build-Launcher.ps1')
 if (-not (Test-Path $Launcher)) { throw "Could not build $Launcher" }
