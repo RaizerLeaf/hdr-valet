@@ -33,6 +33,9 @@ if ($Uninstall) {
     return
 }
 
+# Files from a downloaded zip are marked as coming from the internet; clear that so they run quietly.
+Get-ChildItem $PSScriptRoot -File | Unblock-File -ErrorAction SilentlyContinue
+
 Stop-Watcher   # the launcher can't be rebuilt while it's running
 Remove-OldName
 

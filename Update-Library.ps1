@@ -6,7 +6,7 @@ param([string]$LibraryPath = (Join-Path $PSScriptRoot 'hdr-library.csv'))
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-$headers = @{ 'User-Agent' = 'hdr-game-list-builder/1.0' }
+$headers = @{ 'User-Agent' = 'HDRValet/1.0 (+https://github.com/RaizerLeaf/hdr-valet)' }
 $api = 'https://www.pcgamingwiki.com/w/api.php'
 
 try {

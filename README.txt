@@ -77,6 +77,8 @@ GameListWindow.ps1      The Edit game list window.
 HdrInfo.ps1             The HDR display info window (reads brightness from the HDR color profile,
                         the monitor's EDID, or DirectX).
 HdrDisplay.ps1          Shared code for reading and switching HDR.
+Install.cmd             Double-click to install (runs Install-HdrWatcher.ps1).
+Uninstall.cmd           Double-click to remove it.
 Install-HdrWatcher.ps1  Sets up the login task and (re)starts the tray app.
                         Run with -Uninstall to remove it.
 hdr-icon.png/.ico       Icons for notifications and the app.
@@ -84,6 +86,11 @@ settings.json           Remembers the notifications choice.
 state.json              Which displays it turned HDR on for (only while a game is running).
 exited.flag             Left by Exit so the auto-restart stays off until you restart the PC.
 watcher.log             What it did and when.
+
+Install and uninstall
+---------------------
+Double-click Install.cmd to install (or to restart it after an update), Uninstall.cmd to remove it.
+Keep this folder where it is: HDR Valet runs from here.
 
 Commands (PowerShell, run in this folder)
 -----------------------------------------
@@ -112,3 +119,7 @@ written by the PCGamingWiki contributors and licensed under CC BY-NC-SA 3.0
 (https://creativecommons.org/licenses/by-nc-sa/3.0/). hdr-library.csv is shared under that same
 license, so it may only be used non-commercially. HDR Valet is free, and must stay free while it
 includes the list. Details in DATA-LICENSE.txt.
+
+HDR Valet's code is Copyright (C) 2026 RaizerLeaf, licensed under the GNU General Public License
+v3.0 (see LICENSE): you can use, study, change and share it, and shared versions must stay open
+source under the same license.

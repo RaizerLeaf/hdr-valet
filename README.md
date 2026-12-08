@@ -1,0 +1,51 @@
+# HDR Valet
+
+**Windows HDR on for your games, off for everything else. Like a console: start a game and HDR turns on, quit and it turns off.**
+
+HDR Valet sits in the system tray as a small **HDR** icon. When a game with native HDR starts, it switches Windows HDR on; when the game closes, it switches HDR back off, so your desktop stays in SDR.
+
+## Features
+
+- **Automatic:** finds your installed games and knows which ones have native HDR, using a list of about 560 games that updates itself weekly.
+- **All the usual launchers:** Steam, GOG Galaxy, Epic Games, Heroic (Epic, GOG, Amazon), Legendary, Xbox app / Game Pass, EA app, Ubisoft Connect, Battle.net, Riot, Rockstar, Amazon Games and itch.io.
+- **Picks up new games by itself:** install a game and it's checked within about 20 seconds, so new HDR games just work.
+- **Handles launchers:** HDR doesn't flicker off when a launcher hands over to the actual game.
+- **Game list window:** tick or untick HDR per game, add games it can't find, search, and see which games have native HDR.
+- **HDR display info:** shows your monitor's real peak brightness (from your Windows HDR Calibration profile, or what the monitor reports) and suggests **peak brightness**, **paper white** and **UI brightness** to set in games. If your monitor isn't calibrated, it explains Windows HDR Calibration and opens it for you.
+- **Looks after itself:** restarts itself if it ever stops, and remembers what it switched on, so HDR still turns off even after a restart mid-game.
+
+## Install
+
+1. Download **HDR-Valet-x.y.z.zip** from [Releases](../../releases) and extract it to a folder you'll keep, for example `Documents\HDR Valet`.
+2. Double-click **Install.cmd**.
+
+That's it. HDR Valet starts now and every time you log in. You can also open it from the Start menu (**HDR Valet**). To remove it, double-click **Uninstall.cmd**.
+
+If Windows shows "Windows protected your PC" when you run Install.cmd, click **More info → Run anyway**, or right-click the zip → **Properties → Unblock** before extracting.
+
+**Requirements:** Windows 11 (Windows 10 may work) and an HDR-capable monitor. Nothing else to install: it uses the PowerShell and .NET that come with Windows.
+
+## Using it
+
+Right-click (or left-click) the **HDR** tray icon:
+
+| Menu item | What it does |
+|---|---|
+| Pause / Resume auto-switching | Stop switching for a while. |
+| Turn HDR on now / off now | Manual switch. |
+| Edit game list | Choose which games switch HDR on. |
+| HDR display info | Your monitor's brightness and suggested in-game HDR settings. |
+| Scan for new games | Check for new games now (it also does this by itself). |
+| Update HDR library now | Download the latest HDR game list now (it also does this weekly). |
+| Open log | What it did and when. |
+| Show notifications | HDR on/off and new-game notifications. |
+| Exit | Close it until you restart the PC or open it from the Start menu. |
+
+The icon is white when HDR is off, amber when it's on, and gray when paused. Turn on HDR in each game's own settings once; after that it's right every launch.
+
+More detail is in [README.txt](README.txt).
+
+## Credits and licenses
+
+- The HDR game list (`hdr-library.csv`) comes from [PCGamingWiki](https://www.pcgamingwiki.com), written by the PCGamingWiki contributors and licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). The list is shared under the same license, so it may only be used non-commercially. See [DATA-LICENSE.txt](DATA-LICENSE.txt).
+- HDR Valet's code is Copyright (C) 2026 RaizerLeaf, licensed under the [GNU General Public License v3.0](LICENSE). You can use, study, change and share it; shared versions must stay open source under the same license.
