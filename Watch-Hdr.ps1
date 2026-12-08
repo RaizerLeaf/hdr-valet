@@ -1,0 +1,633 @@
+# HDR Auto Switch: tray app that turns Windows HDR on while a game marked HDR=Yes in hdr-games.csv is
+# running, and back off once it closes. Displays that already had HDR on are left alone.
+param(
+    [string]$ListPath = (Join-Path $PSScriptRoot 'hdr-games.csv'),
+    [double]$PollSeconds = 1,
+    # Games that close within LauncherSeconds of starting are often a launcher handing off to the real
+    # game, so HDR waits OffDelaySeconds before turning off. After a real play session it turns off at once.
+    [int]$OffDelaySeconds = 8,
+    [int]$LauncherSeconds = 30,
+    # Set by the login task. After Exit from the tray menu, automatic starts are skipped until Windows
+    # restarts; starting it from the Start menu always works.
+    [switch]$Auto
+)
+
+$ExitFlag = Join-Path $PSScriptRoot 'exited.flag'
+if (Test-Path $ExitFlag) {
+    if ($Auto) {
+        $boot = try { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime } catch { [datetime]::MinValue }
+        if ((Get-Item $ExitFlag).LastWriteTime -gt $boot) { exit 0 }
+    }
+    Remove-Item $ExitFlag -Force -ErrorAction SilentlyContinue
+}
+
+$ErrorActionPreference = 'Stop'
+trap {
+    try { Add-Content -Path (Join-Path $PSScriptRoot 'watcher.log') -Value ("{0:yyyy-MM-dd HH:mm:ss}  Fatal: {1} (line {2})" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) } catch { }
+    break
+}
+. (Join-Path $PSScriptRoot 'HdrDisplay.ps1')
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+$mutex = New-Object System.Threading.Mutex($false, 'Local\HDRAutoSwitchWatcher')
+$owned = $false
+for ($i = 0; $i -lt 10 -and -not $owned; $i++) {
+    try { $owned = $mutex.WaitOne(500) } catch [System.Threading.AbandonedMutexException] { $owned = $true }  # previous copy was killed
+}
+if (-not $owned) { exit 0 }   # another copy is running
+
+if (-not ('HdrWatchdog' -as [type])) {
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+// Logs why the app exits, ignores stray Ctrl+C/Ctrl+Break, and ends the app if its main loop stops
+// responding, so the login task can start a fresh copy.
+public static class HdrWatchdog {
+    delegate bool CtrlHandler(uint type);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(CtrlHandler h, bool add);
+    static CtrlHandler handler;
+    static long lastBeat = DateTime.UtcNow.Ticks;
+    static string logPath;
+
+    public static void Start(string log, int staleSeconds) {
+        logPath = log;
+        handler = new CtrlHandler(OnCtrl);
+        SetConsoleCtrlHandler(handler, true);
+        var t = new Thread(() => {
+            while (true) {
+                Thread.Sleep(10000);
+                long age = (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastBeat)) / TimeSpan.TicksPerSecond;
+                if (age > staleSeconds) {
+                    Log("Stopped responding for " + age + " s - closing so a fresh copy can start");
+                    System.Diagnostics.Process.GetCurrentProcess().Kill();
+                }
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+    public static void Beat() { Interlocked.Exchange(ref lastBeat, DateTime.UtcNow.Ticks); }
+    static bool OnCtrl(uint type) {
+        string[] names = { "Ctrl+C (ignored)", "Ctrl+Break (ignored)", "its console was closed", "?", "?", "Windows log off", "Windows shut down" };
+        Log("Exit signal: " + (type < names.Length ? names[type] : type.ToString()));
+        return type <= 1;
+    }
+    public static void Log(string m) {
+        try { File.AppendAllText(logPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + m + Environment.NewLine); } catch { }
+    }
+}
+
+public static class HdrTrayIcon {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+
+    // Pixel letters, 4 wide x 9 tall, drawn crisp and scaled by whole pixels.
+    static readonly string[][] Glyphs = {
+        new[] { "X..X", "X..X", "X..X", "X..X", "XXXX", "X..X", "X..X", "X..X", "X..X" },  // H
+        new[] { "XXX.", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", "X..X", "XXX." },  // D
+        new[] { "XXX.", "X..X", "X..X", "X..X", "XXX.", "X.X.", "X..X", "X..X", "X..X" },  // R
+    };
+
+    // Draws the letters "HDR" centered in a square icon of the given size.
+    public static Icon Make(int size, Color color) {
+        using (var bmp = new Bitmap(size, size)) {
+            using (var g = Graphics.FromImage(bmp)) {
+                g.Clear(Color.Transparent);
+                int k = Math.Max(1, size / 16);             // whole-pixel scale
+                int gw = 4, gh = 9, gap = 1;
+                int total = (3 * gw + 2 * gap) * k;
+                int x0 = (size - total) / 2, y0 = (size - gh * k) / 2;
+                using (var br = new SolidBrush(color)) {
+                    for (int i = 0; i < 3; i++)
+                        for (int y = 0; y < gh; y++)
+                            for (int x = 0; x < gw; x++)
+                                if (Glyphs[i][y][x] == 'X')
+                                    g.FillRectangle(br, x0 + (i * (gw + gap) + x) * k, y0 + y * k, k, k);
+                }
+            }
+            IntPtr h = bmp.GetHicon();
+            Icon icon = (Icon)Icon.FromHandle(h).Clone();
+            DestroyIcon(h);
+            return icon;
+        }
+    }
+}
+'@
+}
+[void][HdrTrayIcon]::SetProcessDPIAware()
+[System.Windows.Forms.Application]::EnableVisualStyles()
+
+$LogPath = Join-Path $PSScriptRoot 'watcher.log'
+function Write-Log([string]$msg) {
+    try {
+        if ((Test-Path $LogPath) -and (Get-Item $LogPath).Length -gt 512KB) { Move-Item $LogPath "$LogPath.old" -Force }
+        Add-Content -Path $LogPath -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), $msg)
+    } catch { }
+}
+
+# Settings (only the notifications choice is remembered)
+$SettingsPath = Join-Path $PSScriptRoot 'settings.json'
+$script:Notifications = $true
+try { if (Test-Path $SettingsPath) { $script:Notifications = [bool](Get-Content $SettingsPath -Raw | ConvertFrom-Json).Notifications } } catch { }
+function Save-Settings { try { @{ Notifications = $script:Notifications } | ConvertTo-Json | Set-Content $SettingsPath -Encoding UTF8 } catch { } }
+
+# Helper programs that live inside game folders but aren't the game.
+$Excludes = @('\_CommonRedist\', '\CommonRedist\', '\Redist\', '\__Installer\', '\Installer\', '\DirectX\',
+              'vcredist', 'CrashHandler', 'CrashReport', 'crashpad', 'UnityCrashHandler', '\Support\')
+
+$script:listStamp = [datetime]::MinValue
+$script:folders = @(); $script:names = @{}
+function Update-GameList {
+    if (-not (Test-Path $ListPath)) { $script:folders = @(); return }
+    $stamp = (Get-Item $ListPath).LastWriteTimeUtc
+    if ($stamp -eq $script:listStamp) { return }
+    $script:listStamp = $stamp
+    try {
+        $rows = Import-Csv $ListPath -Encoding UTF8 | Where-Object { $_.HDR -match '^\s*(yes|y|true|1)\s*$' -and $_.InstallPath }
+        $script:names = @{}
+        $script:folders = @(foreach ($r in $rows) {
+            $f = ($r.InstallPath -replace '/', '\').TrimEnd('\') + '\'
+            $script:names[$f.ToLowerInvariant()] = $r.Name
+            $f
+        })
+        Write-Log ("Loaded game list: {0} HDR games" -f $script:folders.Count)
+    } catch { Write-Log "Could not read game list: $($_.Exception.Message)" }
+}
+
+function Get-GameName([string]$exePath) {
+    foreach ($f in $script:folders) { if ($exePath.StartsWith($f, [StringComparison]::OrdinalIgnoreCase)) { return $script:names[$f.ToLowerInvariant()] } }
+    return [IO.Path]::GetFileNameWithoutExtension($exePath)
+}
+
+# ---- Notifications: Windows notifications shown as "HDR Auto Switch" (tray balloons as a fallback) ----
+$AppId = 'HDRAutoSwitch'
+$script:toaster = $null
+function Initialize-Toasts {
+    try {
+        $png = Join-Path $PSScriptRoot 'hdr-icon.png'
+        if (-not (Test-Path $png)) {
+            $ic = [HdrTrayIcon]::Make(64, [System.Drawing.Color]::FromArgb(255, 176, 0))
+            $bmp = $ic.ToBitmap(); $bmp.Save($png, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $ic.Dispose()
+        }
+        $key = "HKCU:\Software\Classes\AppUserModelId\$AppId"
+        if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+        Set-ItemProperty $key -Name DisplayName -Value 'HDR Auto Switch'
+        Set-ItemProperty $key -Name IconUri -Value $png
+        [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+        [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+        $script:toaster = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($AppId)
+    } catch { Write-Log "Notifications fall back to tray balloons: $($_.Exception.Message)" }
+}
+# Start menu entry "HDR Auto Switch" to launch the app by hand (does nothing if it's already running).
+function Install-StartMenuShortcut {
+    try {
+        $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'HDR Auto Switch.lnk'
+        $exe = Join-Path $PSScriptRoot 'HDRAutoSwitch.exe'   # windowless launcher with the app icon, built by Build-Launcher.ps1
+        if (-not (Test-Path $exe)) { return }
+        $sh = New-Object -ComObject WScript.Shell
+        $s = $sh.CreateShortcut($lnk)
+        if ($s.TargetPath -ne $exe -or $s.Arguments -or $s.IconLocation -ne "$exe,0") {
+            $s.TargetPath = $exe; $s.Arguments = ''; $s.WorkingDirectory = $PSScriptRoot
+            $s.IconLocation = "$exe,0"; $s.WindowStyle = 1; $s.Description = 'Turns Windows HDR on for HDR games'
+            $s.Save()
+            Write-Log 'Added "HDR Auto Switch" to the Start menu'
+        }
+    } catch { Write-Log "Could not add the Start menu shortcut: $($_.Exception.Message)" }
+}
+
+function Send-Toast([string]$title, [string]$text) {
+    if ($script:toaster) {
+        try {
+            $e = [System.Security.SecurityElement]
+            $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+            $xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$($e::Escape($title))</text><text>$($e::Escape($text))</text></binding></visual></toast>")
+            $script:toaster.Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+            return
+        } catch { Write-Log "Notification failed: $($_.Exception.Message)" }
+    }
+    $script:tray.ShowBalloonTip(5000, $title, $text, [System.Windows.Forms.ToolTipIcon]::None)
+}
+function Show-Note([string]$title, [string]$text) { if ($script:Notifications) { Send-Toast $title $text } }
+
+# Turns HDR on/off on every HDR-capable display that isn't already in that state; returns their names.
+function Set-AllHdr([bool]$on, [switch]$Track) {
+    $changed = @()
+    foreach ($d in [HdrNative]::GetDisplays()) {
+        if ($d.Supported -and $d.On -ne $on) {
+            $rc = [HdrNative]::SetHdr($d, $on)
+            if ($rc -eq 0) {
+                $changed += $d.Name
+                if ($Track) { $script:turnedOn[$d.Key] = $d.Name }
+                Write-Log ("  HDR {0}: {1}" -f $(if ($on) { 'on' } else { 'off' }), $d.Name)
+            } else { Write-Log ("  Could not turn HDR {0} for {1} (error {2})" -f $(if ($on) { 'on' } else { 'off' }), $d.Name, $rc) }
+        }
+    }
+    $changed
+}
+
+# Remembers which displays this app switched to HDR, so a restarted copy can still switch them back.
+$StatePath = Join-Path $PSScriptRoot 'state.json'
+function Save-HdrState {
+    try {
+        if ($script:turnedOn.Count) {
+            @{ TurnedOn = @($script:turnedOn.Keys); Names = @($script:turnedOn.Values); Game = $script:activeGame } | ConvertTo-Json | Set-Content $StatePath -Encoding UTF8
+        } elseif (Test-Path $StatePath) { Remove-Item $StatePath -Force }
+    } catch { }
+}
+function Restore-HdrState {
+    try {
+        if (-not (Test-Path $StatePath)) { return }
+        $s = Get-Content $StatePath -Raw | ConvertFrom-Json
+        $k = @($s.TurnedOn); $n = @($s.Names)
+        for ($i = 0; $i -lt $k.Count; $i++) { $script:turnedOn[[string]$k[$i]] = [string]$n[$i] }
+        if ($k.Count) { Write-Log "Remembered: HDR was switched on for $($s.Game)" }
+    } catch { }
+}
+
+# Switches back to SDR the displays this app turned HDR on for.
+# Windows HDR Calibration needs HDR on. Turn it on while the app is open, and back off when it closes.
+$script:calHdr = @{}
+$script:calStart = $null
+function Start-HdrCalibration {
+    if (-not (Get-AppxPackage -Name 'MicrosoftCorporationII.WindowsHDRCalibration' -ErrorAction SilentlyContinue)) {
+        Start-Process "ms-windows-store://pdp/?PFN=$HdrCalibrationPfn"; return
+    }
+    foreach ($d in [HdrNative]::GetDisplays()) {
+        if ($d.Supported -and -not $d.On -and [HdrNative]::SetHdr($d, $true) -eq 0) {
+            $script:calHdr[$d.Key] = $d.Name; Write-Log "  HDR on for calibration: $($d.Name)"
+        }
+    }
+    $script:calStart = Get-Date
+    Start-Process "shell:AppsFolder\$HdrCalibrationPfn!App"
+    Write-Log 'Opened Windows HDR Calibration'
+}
+function Update-Calibration {   # every tick
+    if (-not $script:calStart) { return }
+    if (((Get-Date) - $script:calStart).TotalSeconds -lt 15 -or (Get-Process WindowsHDRCalibration -ErrorAction SilentlyContinue)) { return }
+    $script:calStart = $null
+    Write-Log 'Windows HDR Calibration closed'
+    if ($script:activeGame) {
+        foreach ($k in $script:calHdr.Keys) { $script:turnedOn[$k] = $script:calHdr[$k] }   # off when the game closes
+        Save-HdrState
+    } else {
+        foreach ($d in [HdrNative]::GetDisplays()) {
+            if ($script:calHdr.ContainsKey($d.Key) -and $d.On -and [HdrNative]::SetHdr($d, $false) -eq 0) { Write-Log "  HDR off: $($d.Name)" }
+        }
+    }
+    $script:calHdr = @{}
+    # Show the new calibration in the info window if it's open.
+    if ($script:hiForm -and -not $script:hiForm.IsDisposed) { $script:hiForm.Close(); Show-HdrInfoWindow }
+}
+
+function Restore-Sdr([string]$closed) {
+    $changed = @()
+    foreach ($d in [HdrNative]::GetDisplays()) {
+        if ($script:turnedOn.ContainsKey($d.Key) -and $d.On) {
+            $rc = [HdrNative]::SetHdr($d, $false)
+            if ($rc -eq 0) { $changed += $d.Name; Write-Log "  HDR off: $($d.Name)" }
+            else { Write-Log "  Could not turn HDR off for $($d.Name) (error $rc)" }
+        }
+    }
+    $script:turnedOn = @{}
+    Save-HdrState
+    if ($changed.Count) { Show-Note 'HDR Off' $(if ($closed) { "$closed closed" } else { 'Game closed' }) }
+}
+
+# ---- Tray icon ----
+$script:iconKey = ''
+$script:icons = @{}
+function Update-Icons {
+    $light = $false
+    try { $light = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name SystemUsesLightTheme).SystemUsesLightTheme -eq 1 } catch { }
+    $size = [System.Windows.Forms.SystemInformation]::SmallIconSize.Width
+    $key = "$light/$size"
+    if ($key -eq $script:iconKey) { return }
+    $script:iconKey = $key
+    foreach ($i in $script:icons.Values) { $i.Dispose() }
+    $off = if ($light) { [System.Drawing.Color]::FromArgb(32, 32, 32) } else { [System.Drawing.Color]::FromArgb(240, 240, 240) }
+    $on  = if ($light) { [System.Drawing.Color]::FromArgb(196, 112, 0) } else { [System.Drawing.Color]::FromArgb(255, 176, 0) }
+    $script:icons = @{
+        off    = [HdrTrayIcon]::Make($size, $off)
+        on     = [HdrTrayIcon]::Make($size, $on)
+        paused = [HdrTrayIcon]::Make($size, [System.Drawing.Color]::FromArgb(128, 128, 128))
+    }
+    $script:shownState = ''
+}
+
+$script:paused = $false
+$script:hdrOn = $false
+$script:turnedOn = @{}
+$script:activeGame = $null
+$script:lastSeen = [datetime]::MinValue
+$script:gameStart = [datetime]::MinValue
+$script:shownState = ''
+$script:scanProc = $null
+
+function Get-StatusText {
+    if ($script:paused) { return 'HDR Auto Switch: paused' }
+    if ($script:activeGame) { return "HDR On: $($script:activeGame)" }
+    if ($script:hdrOn) { return 'HDR On' }
+    return ('HDR Off - watching {0} games' -f $script:folders.Count)
+}
+
+function Update-Tray {
+    $state = if ($script:paused) { 'paused' } elseif ($script:hdrOn) { 'on' } else { 'off' }
+    $text = Get-StatusText
+    if ($text.Length -gt 63) { $text = $text.Substring(0, 60) + '...' }
+    if ($state -ne $script:shownState) { $script:tray.Icon = $script:icons[$state]; $script:shownState = $state }
+    if ($script:tray.Text -ne $text) { $script:tray.Text = $text }
+}
+
+$script:tray = New-Object System.Windows.Forms.NotifyIcon
+$menu = New-Object System.Windows.Forms.ContextMenuStrip
+
+$miStatus = $menu.Items.Add('')
+$miStatus.Enabled = $false
+[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+$miPause  = $menu.Items.Add('Pause auto-switching')
+$miToggle = $menu.Items.Add('Turn HDR on now')
+[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+$miEdit   = $menu.Items.Add('Edit game list')
+$miInfo   = $menu.Items.Add('HDR display info')
+$miScan   = $menu.Items.Add('Scan for new games')
+$miLib    = $menu.Items.Add('Update HDR library now')
+$miLog    = $menu.Items.Add('Open log')
+$miNotify = $menu.Items.Add('Show notifications')
+[void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+$miExit   = $menu.Items.Add('Exit')
+
+$menu.add_Opening({
+    $script:hdrOn = @([HdrNative]::GetDisplays() | Where-Object { $_.Supported -and $_.On }).Count -gt 0
+    $miStatus.Text = Get-StatusText
+    $miPause.Text = if ($script:paused) { 'Resume auto-switching' } else { 'Pause auto-switching' }
+    $miToggle.Text = if ($script:hdrOn) { 'Turn HDR off now' } else { 'Turn HDR on now' }
+    $miNotify.Checked = $script:Notifications
+    $miScan.Enabled = -not $script:scanProc
+    $miLib.Enabled = -not $script:libProc
+    $miLib.ToolTipText = 'Library last updated ' + (Get-LibraryAge)
+    Update-Tray
+})
+
+$miPause.add_Click({
+    $script:paused = -not $script:paused
+    Write-Log $(if ($script:paused) { 'Paused' } else { 'Resumed' })
+    Update-Tray
+})
+
+$miToggle.add_Click({
+    try {
+        if ($script:hdrOn) {
+            Write-Log 'Manual: HDR off'
+            [void](Set-AllHdr $false)
+            $script:turnedOn = @{}
+            Save-HdrState
+        } else {
+            Write-Log 'Manual: HDR on'
+            [void](Set-AllHdr $true)
+        }
+        $script:hdrOn = -not $script:hdrOn
+        Update-Tray
+    } catch { Write-Log "Error: $($_.Exception.Message)" }
+})
+
+. (Join-Path $PSScriptRoot 'GameListWindow.ps1')
+. (Join-Path $PSScriptRoot 'HdrInfo.ps1')
+$miInfo.ToolTipText = 'Your HDR monitor''s brightness, and what to set in games'
+$miInfo.add_Click({ try { Show-HdrInfoWindow } catch { Write-Log "Could not open HDR display info: $($_.Exception.Message)" } })
+$miEdit.add_Click({ try { Show-GameListWindow } catch { Write-Log "Could not open the game list: $($_.Exception.Message)" } })
+$miLog.add_Click({ if (Test-Path $LogPath) { Start-Process notepad.exe -ArgumentList "`"$LogPath`"" } })
+$miNotify.add_Click({ $script:Notifications = -not $script:Notifications; Save-Settings })
+
+# ---- Game scanning: by hand, at start-up, after installs, and every AutoScanMinutes ----
+$AutoScanMinutes = 15
+$script:scanManual = $false
+$script:lastScan = [datetime]::MinValue
+$script:scanDue = [datetime]::MinValue      # a change was seen; scan once things settle
+$script:watchStamps = ''
+$script:lastWatchCheck = [datetime]::MinValue
+
+function Start-Scan([bool]$manual) {
+    if ($script:scanProc) { if ($manual) { $script:scanManual = $true }; return }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Scan-Games.ps1')`" -ListPath `"$ListPath`""
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $script:scanProc = [System.Diagnostics.Process]::Start($psi)
+        $script:scanManual = $manual
+        $script:lastScan = Get-Date
+        $script:scanDue = [datetime]::MinValue
+        if ($manual) { Write-Log 'Scanning for new games' }
+    } catch { Write-Log "Scan failed to start: $($_.Exception.Message)" }
+}
+
+# Folders and files that change when a game is installed or removed.
+function Get-WatchStamps {
+    $items = New-Object System.Collections.Generic.List[string]
+    try {
+        $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
+        if ($steam) {
+            $items.Add((Join-Path ($steam -replace '/', '\') 'steamapps'))
+            $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+            if (Test-Path $vdf) { [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"') | ForEach-Object { $items.Add((Join-Path ($_.Groups[1].Value -replace '\\\\', '\') 'steamapps')) } }
+        }
+    } catch { }
+    $items.Add('C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests')
+    $items.Add((Join-Path $env:APPDATA 'heroic\legendaryConfig\legendary\installed.json'))
+    $items.Add((Join-Path $env:APPDATA 'heroic\gog_store\installed.json'))
+    $items.Add((Join-Path $env:APPDATA 'heroic\nile_config\nile\installed.json'))
+    $items.Add((Join-Path $env:APPDATA 'itch\apps'))
+    foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { $items.Add((Join-Path $d.RootDirectory.FullName 'XboxGames')) } }
+    (@($items | Sort-Object -Unique | ForEach-Object { if (Test-Path -LiteralPath $_) { "$_=$((Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks)" } }) -join ';')
+}
+
+function Complete-Scan {
+    $out = $script:scanProc.StandardOutput.ReadToEnd().Trim()
+    $script:scanProc.Dispose(); $script:scanProc = $null
+    if ($out -match 'LIST_CHANGED') { Start-Scan $script:scanManual; return }   # list was edited mid-scan: scan again
+    $lines = @($out -split "`r?`n")
+    $summary = $lines | Where-Object { $_ -match 'games in list' } | Select-Object -First 1
+    $addedLine = $lines | Where-Object { $_ -like 'HDR_ADDED:*' } | Select-Object -First 1
+    $hdrNew = @(); if ($addedLine) { $hdrNew = @(($addedLine -replace '^HDR_ADDED:\s*', '') -split '\|' | Where-Object { $_ }) }
+    $m = [regex]::Match([string]$summary, '\((\d+) new')
+    $newCount = if ($m.Success) { [int]$m.Groups[1].Value } else { 0 }
+    if ($script:scanManual -or $newCount -gt 0 -or $hdrNew.Count) { Write-Log "Scan: $summary" }
+    if ($hdrNew.Count) {
+        Write-Log ("  HDR turned on for: " + ($hdrNew -join ', '))
+        $text = if ($hdrNew.Count -eq 1) { "$($hdrNew[0]) supports HDR and will switch automatically." } else { "$($hdrNew.Count) games support HDR and will switch automatically: " + ($hdrNew -join ', ') }
+        if ($script:scanManual -or $script:Notifications) { Send-Toast 'New HDR game found' $text }
+    } elseif ($script:scanManual) {
+        $text = if ($newCount -gt 0) { "$newCount new games found. None of them have native HDR." } else { 'No new games found.' }
+        Send-Toast 'Game scan finished' $text
+    }
+    $script:scanManual = $false
+}
+
+$miScan.add_Click({ Start-Scan $true })
+
+# ---- HDR library: refreshed online every LibraryDays (never mid-game), then games are rescanned ----
+$LibraryDays = 7
+$LibraryPath = Join-Path $PSScriptRoot 'hdr-library.csv'
+$script:libProc = $null
+$script:libManual = $false
+$script:libRetryAt = [datetime]::MinValue
+
+function Get-LibraryUpdated { if (Test-Path $LibraryPath) { (Get-Item $LibraryPath).LastWriteTime } else { [datetime]::MinValue } }
+function Get-LibraryAge {
+    $u = Get-LibraryUpdated
+    if ($u -eq [datetime]::MinValue) { return 'never' }
+    $days = [int]((Get-Date) - $u).TotalDays
+    if ($days -le 0) { 'today' } elseif ($days -eq 1) { 'yesterday' } else { "$days days ago" }
+}
+
+function Start-LibraryUpdate([bool]$manual) {
+    if ($script:libProc) { return }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+        $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Update-Library.ps1')`" -LibraryPath `"$LibraryPath`""
+        $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
+        $script:libProc = [System.Diagnostics.Process]::Start($psi)
+        $script:libManual = $manual
+        Write-Log 'Updating HDR library'
+    } catch { Write-Log "Library update failed to start: $($_.Exception.Message)" }
+}
+
+function Complete-LibraryUpdate {
+    $out = $script:libProc.StandardOutput.ReadToEnd().Trim()
+    $script:libProc.Dispose(); $script:libProc = $null
+    $line = @($out -split "`r?`n" | Where-Object { $_ -like 'LIBRARY*' }) | Select-Object -Last 1
+    if ($line -like 'LIBRARY:*') {
+        Write-Log "  $line"
+        $script:libRetryAt = [datetime]::MinValue
+        if ($script:libManual) { Send-Toast 'HDR library updated' (($line -replace '^LIBRARY:\s*', '') + '. Checking your games now.') }
+        Start-Scan $script:libManual
+    } else {
+        $why = if ($line) { $line -replace '^LIBRARY_FAILED:\s*', '' } else { 'no result' }
+        Write-Log "  Library update failed: $why"
+        $script:libRetryAt = (Get-Date).AddHours(6)
+        if ($script:libManual) { Send-Toast 'HDR library update failed' "$why. It will try again later." }
+    }
+    $script:libManual = $false
+}
+
+$miLib.add_Click({ Start-LibraryUpdate $true })
+
+$miExit.add_Click({
+    Write-Log 'Exited from tray menu'
+    try { Set-Content $ExitFlag (Get-Date -Format o) } catch { }
+    $script:timer.Stop()
+    $script:tray.Visible = $false
+    [System.Windows.Forms.Application]::Exit()
+})
+
+$script:tray.ContextMenuStrip = $menu
+$script:tray.add_MouseClick({ param($s, $e) if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) { $mi = [System.Windows.Forms.NotifyIcon].GetMethod('ShowContextMenu', [System.Reflection.BindingFlags]'Instance,NonPublic'); $mi.Invoke($script:tray, $null) } })
+
+Update-GameList
+Update-Icons
+$script:hdrOn = @([HdrNative]::GetDisplays() | Where-Object { $_.Supported -and $_.On }).Count -gt 0
+Update-Tray
+$script:tray.Visible = $true
+Initialize-Toasts
+Restore-HdrState
+Install-StartMenuShortcut
+$script:startedAt = Get-Date
+Write-Log 'Watcher started'
+[HdrWatchdog]::Start($LogPath, 90)
+
+# ---- Main loop (runs on the UI thread every PollSeconds) ----
+$script:timer = New-Object System.Windows.Forms.Timer
+$script:timer.Interval = [int]($PollSeconds * 1000)
+$script:timer.add_Tick({
+    $tickStart = Get-Date
+    [HdrWatchdog]::Beat()
+    try {
+        Update-GameList
+        Update-Icons
+
+        if ($script:scanProc -and $script:scanProc.HasExited) { Complete-Scan }
+        Sync-GameListWindow
+        Update-Calibration
+        if ($script:libProc -and $script:libProc.HasExited) { Complete-LibraryUpdate }
+        if (-not $script:libProc -and -not $script:scanProc -and -not $script:activeGame -and
+            ((Get-Date) - (Get-LibraryUpdated)).TotalDays -ge $LibraryDays -and (Get-Date) -ge $script:libRetryAt) {
+            Start-LibraryUpdate $false
+        }
+
+        # Notice installs: check the launcher folders every 5 s; scan 20 s after a change
+        # (at most once a minute while a download keeps changing them), plus every AutoScanMinutes.
+        $now = Get-Date
+        if (($now - $script:lastWatchCheck).TotalSeconds -ge 5) {
+            $script:lastWatchCheck = $now
+            $stamps = Get-WatchStamps
+            if ($script:watchStamps -and $stamps -ne $script:watchStamps -and $script:scanDue -eq [datetime]::MinValue) { $script:scanDue = $now.AddSeconds(20) }
+            $script:watchStamps = $stamps
+        }
+        if (-not $script:scanProc -and -not $script:activeGame -and (
+                ($script:scanDue -ne [datetime]::MinValue -and $now -ge $script:scanDue -and ($now - $script:lastScan).TotalSeconds -ge 60) -or
+                ($now - $script:lastScan).TotalMinutes -ge $AutoScanMinutes)) {
+            Start-Scan $false
+        }
+
+        if (-not $script:paused) {
+            $hit = [HdrNative]::FindProcessUnder([string[]]$script:folders, [string[]]$Excludes)
+            if ($hit) {
+                $script:lastSeen = Get-Date
+                if (-not $script:activeGame) {
+                    $script:activeGame = Get-GameName $hit
+                    $script:gameStart = Get-Date
+                    if (((Get-Date) - $script:startedAt).TotalSeconds -lt 15) {
+                        # The app (re)started while the game was already running. Don't switch HDR in the
+                        # middle of a game; if HDR is on, it's for this game, so switch it off when it closes.
+                        Write-Log "Game already running: $($script:activeGame) ($hit)"
+                        foreach ($d in [HdrNative]::GetDisplays()) { if ($d.Supported -and $d.On) { $script:turnedOn[$d.Key] = $d.Name } }
+                        Save-HdrState
+                    } else {
+                        Write-Log "Game started: $($script:activeGame) ($hit)"
+                        $changed = @(Set-AllHdr $true -Track)
+                        # HDR that was already on is left alone now, but turned off with the rest when
+                        # the game closes (Windows desktop HDR isn't wanted outside games).
+                        foreach ($d in [HdrNative]::GetDisplays()) {
+                            if ($d.Supported -and $d.On -and -not $script:turnedOn.ContainsKey($d.Key)) {
+                                $script:turnedOn[$d.Key] = $d.Name
+                                Write-Log "  HDR was already on: $($d.Name) (will turn off when the game closes)"
+                            }
+                        }
+                        Save-HdrState
+                        if ($changed.Count) { Show-Note 'HDR On' "$($script:activeGame) started" }
+                    }
+                }
+            } elseif ($script:activeGame -and (
+                        ($script:lastSeen - $script:gameStart).TotalSeconds -ge $LauncherSeconds -or
+                        ((Get-Date) - $script:lastSeen).TotalSeconds -ge $OffDelaySeconds)) {
+                Write-Log "Game closed: $($script:activeGame)"
+                $closed = $script:activeGame
+                $script:activeGame = $null
+                Restore-Sdr $closed
+            } elseif (-not $script:activeGame -and $script:turnedOn.Count) {
+                # HDR was switched on for a game that closed while the app wasn't running.
+                Write-Log 'A game closed while HDR Auto Switch was not running'
+                Restore-Sdr ''
+            }
+        }
+
+        $script:hdrOn = @([HdrNative]::GetDisplays() | Where-Object { $_.Supported -and $_.On }).Count -gt 0
+        Update-Tray
+    } catch { Write-Log "Error: $($_.Exception.Message)" }
+    $took = ((Get-Date) - $tickStart).TotalSeconds
+    if ($took -ge 3) { Write-Log ("Slow check: {0:N1} s (game: {1}, scanning: {2})" -f $took, $script:activeGame, [bool]$script:scanProc) }
+})
+$script:timer.Start()
+
+try { [System.Windows.Forms.Application]::Run() }
+finally {
+    $script:tray.Visible = $false
+    $script:tray.Dispose()
+    $mutex.ReleaseMutex()
+}

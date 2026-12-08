@@ -1,0 +1,18 @@
+# Your own data (made on each PC)
+hdr-games.csv
+settings.json
+state.json
+exited.flag
+watcher.log
+watcher.log.old
+
+# Built or generated at install
+HDRAutoSwitch.exe
+hdr-icon.ico
+hdr-icon.png
+
+# Temporary files
+*.tmp
+*.new
+*.testbak
+_hdrtest/

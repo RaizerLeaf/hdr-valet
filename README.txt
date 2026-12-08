@@ -1,0 +1,104 @@
+HDR Auto Switch
+===============
+
+Turns Windows HDR on while an HDR game is running, and back off once it closes (right away after a
+play session; something that closes within 30 seconds of starting, usually a launcher, gets an
+8-second grace period). HDR is only for games: if it was already on when a game started, it's
+left alone while you play and turned off when the game closes too.
+It starts when you log in and lives in the system tray, with no window. To open it yourself,
+double-click HDRAutoSwitch.exe in this folder, or search the Start menu for "HDR Auto Switch".
+Opening it while it's already running does nothing.
+
+It looks after itself: if it ever closes unexpectedly it starts again within 5 minutes, and if it
+freezes for 90 seconds it closes itself so it can restart (both are noted in the log). It
+remembers which displays it switched to HDR, so if it restarts mid-game it still turns HDR off
+when the game closes.
+
+New games just work
+-------------------
+hdr-library.csv lists games with native HDR (560 when it was set up). The app updates it from
+PCGamingWiki by itself once a week (never while you're playing; if you're offline it retries 6 hours
+later), then rechecks your games, so games that are released or gain HDR later are picked up too.
+The app also checks for newly installed games on its own (about 20 seconds after an install
+finishes, plus every 15 minutes, never while you're playing). Any game found in the library is
+switched to HDR automatically and you get a "New HDR game found" notification. Games are matched by
+Steam app ID, otherwise by name ("Alan Wake 2" = "Alan Wake II").
+
+Launchers covered: Steam, GOG Galaxy, Epic Games Launcher, Heroic (Epic, GOG, Amazon), Legendary,
+Xbox app / Game Pass, EA app, Ubisoft Connect, Battle.net, Riot, Rockstar, Amazon Games, itch.io.
+
+Tray icon
+---------
+The icon is the letters HDR:
+  white (black on a light taskbar)  HDR is off, watching for games
+  amber                             HDR is on
+  gray                              auto-switching is paused
+Hover over it to see the status, e.g. "HDR On: Monster Hunter Wilds".
+Right-click (or left-click) for the menu:
+  Pause / Resume auto-switching   Stop switching for a while without uninstalling.
+  Turn HDR on now / off now       Manual switch. HDR you turn on by hand stays on until you turn
+                                  it off, or until an HDR game you play closes.
+  Edit game list                  A window listing your games: tick HDR for the ones that should
+                                  switch HDR on. Search, "Only HDR games", Add game... (pick the
+                                  game's .exe for a game the scan can't find), and right-click a
+                                  game to open its folder or go back to the automatic setting.
+                                  Changes save as you make them.
+  HDR display info                Your HDR monitor's peak brightness and what to set in games:
+                                  peak brightness, paper white and UI brightness, in nits. Uses
+                                  your Windows HDR Calibration profile if you have one, otherwise
+                                  what the monitor reports. If the monitor isn't calibrated it
+                                  explains Windows HDR Calibration (free from Microsoft) and opens
+                                  it for you, with HDR on while it's open.
+  Scan for new games              Checks for new games right now (it also does this by itself).
+  Update HDR library now          Downloads the latest HDR game list right now (it also does
+                                  this weekly). Hover to see when it last updated.
+  Open log                        What it did and when.
+  Show notifications              HDR on/off and new-game notifications. Remembered.
+  Exit                            Closes it until you restart the PC, or until you open
+                                  "HDR Auto Switch" from the Start menu.
+
+Files
+-----
+hdr-games.csv           Your installed games. HDR = Yes/No decides whether HDR switches on.
+                          Support  native HDR support (Yes, Limited, No, Mod needed, Unknown, Not listed)
+                          AutoHDR  what the automatic check decided. If you change HDR yourself so it
+                                   differs from AutoHDR, your choice is kept from then on.
+                        Changes take effect within a couple of seconds; no restart needed.
+hdr-library.csv         Games with native HDR (used to decide HDR for new games).
+Update-Library.ps1      Downloads hdr-library.csv. A failed or incomplete download never replaces it.
+Scan-Games.ps1          Finds installed games and updates hdr-games.csv.
+HDRAutoSwitch.exe       Starts the tray app with no window. Built from Launcher.cs by
+                        Build-Launcher.ps1 (run by Install-HdrWatcher.ps1), which also draws
+                        the app icon: the tray icon's amber HDR letters.
+Watch-Hdr.ps1           The tray app.
+GameListWindow.ps1      The Edit game list window.
+HdrInfo.ps1             The HDR display info window (reads brightness from the HDR color profile,
+                        the monitor's EDID, or DirectX).
+HdrDisplay.ps1          Shared code for reading and switching HDR.
+Install-HdrWatcher.ps1  Sets up the login task and (re)starts the tray app.
+                        Run with -Uninstall to remove it.
+hdr-icon.png/.ico       Icons for notifications and the app.
+settings.json           Remembers the notifications choice.
+state.json              Which displays it turned HDR on for (only while a game is running).
+exited.flag             Left by Exit so the auto-restart stays off until you restart the PC.
+watcher.log             What it did and when.
+
+Commands (PowerShell)
+---------------------
+Reinstall / restart it (e.g. after editing the scripts; also rebuilds HDRAutoSwitch.exe):
+  powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\HDRAutoSwitch\Install-HdrWatcher.ps1"
+Uninstall:
+  powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\HDRAutoSwitch\Install-HdrWatcher.ps1" -Uninstall
+
+Adding a game the scan can't find: Edit game list > Add game..., or add a row to hdr-games.csv
+with Launcher set to Manual, HDR set to Yes, and InstallPath set to the game's folder.
+
+Notes
+-----
+- Turn on HDR in each game's own settings once; after that it will be correct every launch.
+- If a game crashes or freezes so it never fully closes, HDR stays on: press Win + Alt + B,
+  or use "Turn HDR off now".
+- A game's helper programs (crash reporters, installers) are ignored.
+- A game that isn't in the library yet can be set to HDR=Yes in hdr-games.csv yourself.
+- Windows may hide new tray icons in the overflow (^) area. To keep it visible, open
+  Settings > Personalization > Taskbar > Other system tray icons and turn on Windows PowerShell.

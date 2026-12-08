@@ -1,0 +1,384 @@
+# HDR display info for HDR Auto Switch: reads each HDR monitor's brightness (from its Windows HDR color
+# profile, e.g. the one Windows HDR Calibration makes, otherwise from what the monitor reports to games)
+# and suggests in-game HDR settings. Dot-source it; the window needs Watch-Hdr.ps1's Write-Log.
+
+if (-not ('HdrLum' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public class HdrMonitorInfo {
+    public string Name, Key, GdiName;
+    public double DxgiMin = -1, DxgiMax = -1, DxgiFull = -1;   // what games are told (DXGI)
+    public bool DxgiHdrActive;
+    public string ProfileName;                                  // Windows HDR (advanced color) profile, if any
+    public double ProfileMin = -1, ProfileMax = -1;
+    public double EdidMax = -1, EdidFull = -1, EdidMin = -1;   // the monitor's own HDR info (EDID)
+    public List<string> OtherProfiles = new List<string>();     // other HDR profiles for this monitor: "name|peak"
+    public string Error;
+}
+
+public static class HdrLum {
+    [StructLayout(LayoutKind.Sequential)] public struct LUID { public uint Low; public int High; }
+    [StructLayout(LayoutKind.Sequential)] struct PSI { public LUID adapterId; public uint id; public uint modeInfoIdx; public uint statusFlags; }
+    [StructLayout(LayoutKind.Sequential)] struct RAT { public uint N; public uint D; }
+    [StructLayout(LayoutKind.Sequential)] struct PTI {
+        public LUID adapterId; public uint id; public uint modeInfoIdx; public uint outputTechnology; public uint rotation;
+        public uint scaling; public RAT refreshRate; public uint scanLineOrdering; public int targetAvailable; public uint statusFlags;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PATH { public PSI src; public PTI tgt; public uint flags; }
+    [StructLayout(LayoutKind.Sequential, Size = 64)] struct MODE { public uint infoType; public uint id; public LUID adapterId; }
+    [StructLayout(LayoutKind.Sequential)] struct HEADER { public uint type; public uint size; public LUID adapterId; public uint id; }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SOURCE_NAME {
+        public HEADER header; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string gdiName;
+    }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct TARGET_NAME {
+        public HEADER header; public uint flags; public uint outputTechnology; public ushort edidManufactureId; public ushort edidProductCodeId;
+        public uint connectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string friendly;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string devicePath;
+    }
+
+    [DllImport("user32.dll")] static extern int GetDisplayConfigBufferSizes(uint flags, out uint np, out uint nm);
+    [DllImport("user32.dll")] static extern int QueryDisplayConfig(uint flags, ref uint np, [Out] PATH[] p, ref uint nm, [Out] MODE[] m, IntPtr topo);
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] static extern int GetSourceName(ref SOURCE_NAME p);
+    [DllImport("user32.dll", EntryPoint = "DisplayConfigGetDeviceInfo")] static extern int GetTargetName(ref TARGET_NAME p);
+    [DllImport("mscms.dll", CharSet = CharSet.Unicode)] static extern int ColorProfileGetDisplayDefault(int scope, LUID targetAdapterId, uint sourceId, int profileType, int profileSubType, out IntPtr profileName);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+    [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid riid, out IntPtr factory);
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int EnumFn(IntPtr self, uint index, out IntPtr obj);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int QiFn(IntPtr self, ref Guid iid, out IntPtr obj);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint ReleaseFn(IntPtr self);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Desc1Fn(IntPtr self, IntPtr desc);
+
+    static T Slot<T>(IntPtr obj, int slot) where T : class {
+        IntPtr vtbl = Marshal.ReadIntPtr(obj);
+        return Marshal.GetDelegateForFunctionPointer(Marshal.ReadIntPtr(vtbl, slot * IntPtr.Size), typeof(T)) as T;
+    }
+    static void Release(IntPtr o) { if (o != IntPtr.Zero) Slot<ReleaseFn>(o, 2)(o); }
+
+    class DxgiOut { public string Gdi; public double Min, Max, Full; public bool Hdr; }
+
+    // IDXGIOutput6::GetDesc1 for every output: the luminance values games read.
+    static List<DxgiOut> ReadDxgi() {
+        var list = new List<DxgiOut>();
+        Guid iidFactory1 = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+        Guid iidOutput6 = new Guid("068346e8-aaec-4b84-add7-137f513f77a1");
+        IntPtr factory;
+        if (CreateDXGIFactory1(ref iidFactory1, out factory) != 0) return list;
+        try {
+            for (uint a = 0; ; a++) {
+                IntPtr adapter;
+                if (Slot<EnumFn>(factory, 12)(factory, a, out adapter) != 0) break;      // EnumAdapters1
+                try {
+                    for (uint o = 0; ; o++) {
+                        IntPtr output;
+                        if (Slot<EnumFn>(adapter, 7)(adapter, o, out output) != 0) break; // EnumOutputs
+                        try {
+                            IntPtr out6;
+                            if (Slot<QiFn>(output, 0)(output, ref iidOutput6, out out6) != 0) continue;
+                            IntPtr buf = Marshal.AllocHGlobal(256);
+                            try {
+                                if (Slot<Desc1Fn>(out6, 27)(out6, buf) == 0) {              // GetDesc1
+                                    var d = new DxgiOut();
+                                    d.Gdi = Marshal.PtrToStringUni(buf, 32).TrimEnd('\0');
+                                    d.Hdr = Marshal.ReadInt32(buf, 100) == 12;              // DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                                    d.Min = BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(buf, 136)), 0);
+                                    d.Max = BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(buf, 140)), 0);
+                                    d.Full = BitConverter.ToSingle(BitConverter.GetBytes(Marshal.ReadInt32(buf, 144)), 0);
+                                    list.Add(d);
+                                }
+                            } finally { Marshal.FreeHGlobal(buf); Release(out6); }
+                        } finally { Release(output); }
+                    }
+                } finally { Release(adapter); }
+            }
+        } finally { Release(factory); }
+        return list;
+    }
+
+    static int BE32(byte[] b, int i) { return (b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]; }
+
+    // Reads min/max luminance from an ICC profile's MHC2 tag (what Windows HDR Calibration writes).
+    public static bool ReadProfileLuminance(string path, out double min, out double max) {
+        min = -1; max = -1;
+        byte[] b = File.ReadAllBytes(path);
+        if (b.Length < 132) return false;
+        int n = BE32(b, 128);
+        for (int i = 0; i < n && 132 + 12 * i + 12 <= b.Length; i++) {
+            int t = 132 + 12 * i;
+            string sig = Encoding.ASCII.GetString(b, t, 4);
+            int off = BE32(b, t + 4);
+            if (sig == "MHC2" && off + 20 <= b.Length) {
+                min = BE32(b, off + 12) / 65536.0;
+                max = BE32(b, off + 16) / 65536.0;
+                return max > 0;
+            }
+        }
+        return false;
+    }
+
+    // The monitor's HDR static metadata block (CTA-861 extended tag 6) from its EDID in the registry.
+    static void ReadEdid(string devicePath, HdrMonitorInfo m) {
+        // \\?\DISPLAY#DELA1E2#5&abc&0&UID4352#{e6f07b5f-...}  ->  DISPLAY\DELA1E2\5&abc&0&UID4352
+        if (string.IsNullOrEmpty(devicePath)) return;
+        string[] parts = devicePath.Replace(@"\\?\", "").Split('#');
+        if (parts.Length < 3) return;
+        string key = @"SYSTEM\CurrentControlSet\Enum\" + parts[0] + @"\" + parts[1] + @"\" + parts[2] + @"\Device Parameters";
+        using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(key)) {
+            byte[] e = k == null ? null : k.GetValue("EDID") as byte[];
+            if (e == null) return;
+            for (int blk = 128; blk + 128 <= e.Length; blk += 128) {
+                if (e[blk] != 0x02) continue;                       // CTA extension
+                int end = blk + e[blk + 2];
+                for (int i = blk + 4; i < end && i < blk + 127; ) {
+                    int tag = e[i] >> 5, len = e[i] & 31;
+                    if (tag == 7 && len >= 3 && e[i + 1] == 6) {     // extended tag 6: HDR static metadata
+                        if (len >= 4 && e[i + 4] != 0) m.EdidMax = 50 * Math.Pow(2, e[i + 4] / 32.0);
+                        if (len >= 5 && e[i + 5] != 0) m.EdidFull = 50 * Math.Pow(2, e[i + 5] / 32.0);
+                        if (len >= 6 && m.EdidMax > 0) m.EdidMin = m.EdidMax * Math.Pow(e[i + 6] / 255.0, 2) / 100;
+                        return;
+                    }
+                    i += len + 1;
+                }
+            }
+        }
+    }
+
+    // HDR (advanced color) profiles linked to the monitor: the ICMProfileAC list Windows keeps per
+    // monitor driver key, per user (HKCU) or system-wide (the monitor's class key).
+    static List<string> GetHdrProfileNames(string devicePath) {
+        var names = new List<string>();
+        if (string.IsNullOrEmpty(devicePath)) return names;
+        string[] parts = devicePath.Replace(@"\\?\", "").Split('#');
+        if (parts.Length < 3) return names;
+        string driver;
+        using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + parts[0] + @"\" + parts[1] + @"\" + parts[2]))
+            driver = k == null ? null : k.GetValue("Driver") as string;
+        if (string.IsNullOrEmpty(driver)) return names;
+        var keys = new[] {
+            Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\ICM\ProfileAssociations\Display\" + driver),
+            Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\" + driver) };
+        foreach (var k in keys) {
+            if (k == null) continue;
+            using (k) {
+                object v = k.GetValue("ICMProfileAC");
+                var list = v as string[];
+                if (list == null && v is string) list = ((string)v).Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries);
+                if (list != null) foreach (var s in list) if (!string.IsNullOrEmpty(s) && !names.Contains(s)) names.Add(s);
+            }
+        }
+        return names;
+    }
+
+    public static List<HdrMonitorInfo> Read() {
+        var result = new List<HdrMonitorInfo>();
+        uint np, nm;
+        if (GetDisplayConfigBufferSizes(2, out np, out nm) != 0) return result;
+        var paths = new PATH[np]; var modes = new MODE[nm];
+        if (QueryDisplayConfig(2, ref np, paths, ref nm, modes, IntPtr.Zero) != 0) return result;
+        List<DxgiOut> dxgi;
+        try { dxgi = ReadDxgi(); } catch { dxgi = new List<DxgiOut>(); }
+        string colorDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"spool\drivers\color");
+        var seen = new HashSet<string>();
+        for (int i = 0; i < np; i++) {
+            var p = paths[i];
+            var m = new HdrMonitorInfo();
+            m.Key = p.tgt.adapterId.Low + ":" + p.tgt.adapterId.High + ":" + p.tgt.id;
+            if (!seen.Add(m.Key)) continue;
+            try {
+                var tn = new TARGET_NAME();
+                tn.header.type = 2; tn.header.size = (uint)Marshal.SizeOf(typeof(TARGET_NAME)); tn.header.adapterId = p.tgt.adapterId; tn.header.id = p.tgt.id;
+                bool named = GetTargetName(ref tn) == 0;
+                m.Name = (named && !string.IsNullOrEmpty(tn.friendly)) ? tn.friendly : ("Display " + p.tgt.id);
+                if (named) { try { ReadEdid(tn.devicePath, m); } catch { } }
+                var sn = new SOURCE_NAME();
+                sn.header.type = 1; sn.header.size = (uint)Marshal.SizeOf(typeof(SOURCE_NAME)); sn.header.adapterId = p.src.adapterId; sn.header.id = p.src.id;
+                if (GetSourceName(ref sn) == 0) m.GdiName = sn.gdiName;
+                foreach (var d in dxgi) {
+                    if (string.Equals(d.Gdi, m.GdiName, StringComparison.OrdinalIgnoreCase)) {
+                        m.DxgiMin = d.Min; m.DxgiMax = d.Max; m.DxgiFull = d.Full; m.DxgiHdrActive = d.Hdr;
+                    }
+                }
+                // The display's default HDR (advanced color) profile: user setting first, then system-wide.
+                foreach (int scope in new[] { 1, 0 }) {
+                    IntPtr name;
+                    try {
+                        if (ColorProfileGetDisplayDefault(scope, p.tgt.adapterId, p.src.id, 0 /*ICC*/, 8 /*extended display color mode*/, out name) == 0 && name != IntPtr.Zero) {
+                            m.ProfileName = Marshal.PtrToStringUni(name);
+                            LocalFree(name);
+                            break;
+                        }
+                    } catch (EntryPointNotFoundException) { break; }
+                }
+                if (!string.IsNullOrEmpty(m.ProfileName)) {
+                    string f = Path.IsPathRooted(m.ProfileName) ? m.ProfileName : Path.Combine(colorDir, m.ProfileName);
+                    double mn, mx;
+                    if (File.Exists(f) && ReadProfileLuminance(f, out mn, out mx)) { m.ProfileMin = mn; m.ProfileMax = mx; }
+                }
+                // Other HDR calibration profiles added to this monitor (e.g. one per monitor HDR mode).
+                if (named) {
+                    foreach (string pn in GetHdrProfileNames(tn.devicePath)) {
+                        if (string.Equals(pn, m.ProfileName, StringComparison.OrdinalIgnoreCase)) continue;
+                        string f = Path.IsPathRooted(pn) ? pn : Path.Combine(colorDir, pn);
+                        double mn, mx;
+                        try {
+                            if (File.Exists(f) && ReadProfileLuminance(f, out mn, out mx)) {
+                                string entry = pn + "|" + mx;
+                                if (!m.OtherProfiles.Contains(entry)) m.OtherProfiles.Add(entry);
+                            }
+                        } catch { }
+                    }
+                }
+            } catch (Exception e) { m.Error = e.Message; }
+            result.Add(m);
+        }
+        return result;
+    }
+}
+'@
+}
+
+$script:hiForm = $null
+$HdrCalibrationPfn = 'MicrosoftCorporationII.WindowsHDRCalibration_8wekyb3d8bbwe'
+
+# Turns a monitor's peak brightness into starting points for a game's HDR settings.
+function Get-HdrAdvice($m) {
+    $peak = $null; $cal = $false
+    if ($m.ProfileMax -gt 0) {
+        $peak = $m.ProfileMax; $cal = $true
+        $src = "From your HDR calibration profile `"$([IO.Path]::GetFileNameWithoutExtension($m.ProfileName))`"."
+    } elseif ($m.DxgiHdrActive -and $m.DxgiMax -gt 0) {
+        $peak = $m.DxgiMax; $src = 'Reported by the monitor itself (not calibrated).'
+    } elseif ($m.EdidMax -gt 0) {
+        $peak = $m.EdidMax; $src = 'Reported by the monitor itself (not calibrated).'
+    } else {
+        $src = "This monitor doesn't report its HDR brightness."
+    }
+    if (-not $peak) { return [pscustomobject]@{ Peak = $null; PaperWhite = $null; UI = $null; Source = $src; Calibrated = $false } }
+    $r10 = { param($v) [int]([Math]::Round($v / 10) * 10) }
+    # Paper white: about a fifth of peak, kept between 100 and 250 nits (and at most half of peak),
+    # so normal scenes look right and highlights still have room to shine.
+    $paper = [Math]::Min([Math]::Min(250, [Math]::Max(100, $peak * 0.2)), $peak / 2)
+    [pscustomobject]@{
+        Peak       = & $r10 $peak
+        PaperWhite = & $r10 $paper
+        UI         = & $r10 ($paper * 0.75)       # UI a bit dimmer than paper white: easier on the eyes and on OLEDs
+        Source     = $src
+        Calibrated = $cal
+    }
+}
+
+function Show-HdrInfoWindow {
+    if ($script:hiForm -and -not $script:hiForm.IsDisposed) {
+        if ($script:hiForm.WindowState -eq 'Minimized') { $script:hiForm.WindowState = 'Normal' }
+        $script:hiForm.Activate(); return
+    }
+    $gfx = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $k = $gfx.DpiX / 96; $gfx.Dispose()
+    $S = { param($n) [int]($n * $k) }
+    $font = New-Object System.Drawing.Font('Segoe UI', 9.75)
+    $bold = New-Object System.Drawing.Font('Segoe UI', 9.75, [System.Drawing.FontStyle]::Bold)
+    $head = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
+    $gray = [System.Drawing.SystemColors]::GrayText
+    $maxW = & $S 520
+    $Pad = { param($l, $t, $r, $b) New-Object System.Windows.Forms.Padding (& $S $l), (& $S $t), (& $S $r), (& $S $b) }
+    $Label = {
+        param([string]$text, $f, $color, $margin)
+        $l = New-Object System.Windows.Forms.Label
+        $l.Text = $text; $l.AutoSize = $true; $l.MaximumSize = New-Object System.Drawing.Size $maxW, 0
+        $l.Font = if ($f) { $f } else { $font }
+        if ($color) { $l.ForeColor = $color }
+        $l.Margin = if ($margin) { $margin } else { & $Pad 0 0 0 4 }
+        $l
+    }
+
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = 'HDR Auto Switch - HDR display info'; $f.Font = $font
+    $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.StartPosition = 'CenterScreen'
+    $f.AutoSize = $true; $f.AutoSizeMode = 'GrowAndShrink'
+    $ico = Join-Path $PSScriptRoot 'hdr-icon.ico'
+    if (Test-Path $ico) { $f.Icon = New-Object System.Drawing.Icon $ico }
+    $script:hiForm = $f
+
+    $root = New-Object System.Windows.Forms.FlowLayoutPanel
+    $root.FlowDirection = 'TopDown'; $root.WrapContents = $false; $root.AutoSize = $true
+    $root.Padding = & $Pad 16 12 16 12
+
+    $hdrIds = @{}; foreach ($d in [HdrNative]::GetDisplays()) { if ($d.Supported) { $hdrIds[$d.Key] = $true } }
+    $monitors = @([HdrLum]::Read() | Where-Object { $hdrIds.ContainsKey($_.Key) })
+    $copy = New-Object System.Text.StringBuilder
+    $items = @(foreach ($m in $monitors) { [pscustomobject]@{ M = $m; A = (Get-HdrAdvice $m) } })
+    $needCal = @($items | Where-Object { -not $_.A.Calibrated }).Count -gt 0
+    $calInstalled = [bool](Get-AppxPackage -Name 'MicrosoftCorporationII.WindowsHDRCalibration' -ErrorAction SilentlyContinue)
+    $mk = { param($text) $b = New-Object System.Windows.Forms.Button; $b.Text = $text; $b.AutoSize = $true; $b.Padding = & $Pad 6 2 6 2; $b }
+    $calClick = { try { Start-HdrCalibration } catch { Write-Log "Could not open Windows HDR Calibration: $($_.Exception.Message)" } }
+
+    if (-not $monitors.Count) {
+        $root.Controls.Add((& $Label 'No HDR monitors found.' $null $null $null))
+    }
+    if ($needCal) {
+        # Most people don't know Windows has an HDR calibration app, so explain it up front.
+        $box = New-Object System.Windows.Forms.FlowLayoutPanel
+        $box.FlowDirection = 'TopDown'; $box.WrapContents = $false; $box.AutoSize = $true
+        $box.BackColor = [System.Drawing.Color]::FromArgb(255, 244, 214); $box.Padding = & $Pad 12 10 12 10; $box.Margin = & $Pad 0 0 0 14
+        $box.Controls.Add((& $Label 'Calibrate your monitor for accurate numbers' $bold $null (& $Pad 0 0 0 4)))
+        $box.Controls.Add((& $Label ("Windows HDR Calibration is a free app from Microsoft. In about 5 minutes you adjust a few test " +
+            "patterns, and it saves what your screen can really show as a color profile. HDR Auto Switch reads that " +
+            "profile, and many games use it too. HDR is turned on while it's open.") $null $null (& $Pad 0 0 0 8)))
+        $bCalNow = & $mk $(if ($calInstalled) { 'Calibrate now' } else { 'Get it from the Microsoft Store (free)' })
+        $bCalNow.add_Click($calClick)
+        $box.Controls.Add($bCalNow)
+        $root.Controls.Add($box)
+    }
+    foreach ($it in $items) {
+        $m = $it.M; $a = $it.A
+        $root.Controls.Add((& $Label $m.Name $head $null (& $Pad 0 0 0 2)))
+        if ($a.Peak) {
+            $root.Controls.Add((& $Label "Peak brightness: $($a.Peak) nits" $bold $null (& $Pad 0 0 0 0)))
+        }
+        $root.Controls.Add((& $Label $a.Source $null $gray (& $Pad 0 0 0 10)))
+        if ($a.Peak) {
+            $root.Controls.Add((& $Label "Set these in a game's HDR settings:" $null $null (& $Pad 0 0 0 4)))
+            $t = New-Object System.Windows.Forms.TableLayoutPanel
+            $t.AutoSize = $true; $t.ColumnCount = 2; $t.Margin = & $Pad 12 0 0 8
+            foreach ($row in @(
+                    @('Peak brightness (max luminance)', $a.Peak),
+                    @('Paper white', $a.PaperWhite),
+                    @('UI / HUD brightness', $a.UI))) {
+                $t.Controls.Add((& $Label $row[0] $null $null (& $Pad 0 2 24 2)))
+                $t.Controls.Add((& $Label "$($row[1]) nits" $bold $null (& $Pad 0 2 0 2)))
+            }
+            $root.Controls.Add($t)
+            [void]$copy.AppendLine("$($m.Name): peak brightness $($a.Peak) nits, paper white $($a.PaperWhite) nits, UI brightness $($a.UI) nits")
+            $root.Controls.Add((& $Label ("Paper white sets how bright normal scenes look: go a little higher in a bright room, lower in a dark one. " +
+                "If a game's sliders aren't in nits, use its own HDR calibration screen instead.") $null $gray (& $Pad 0 0 0 6)))
+        }
+        if ($m.OtherProfiles.Count) {
+            $others = ($m.OtherProfiles | ForEach-Object { $n, $v = $_ -split '\|'; "$([IO.Path]::GetFileNameWithoutExtension($n)) ($([int][double]$v) nits)" }) -join ', '
+            $root.Controls.Add((& $Label ("Other calibration profiles for this monitor: $others. If you switch the monitor's HDR mode, " +
+                "switch to the matching profile in Settings > System > Display > HDR.") $null $gray (& $Pad 0 0 0 6)))
+        }
+        $root.Controls.Add((& $Label '' $null $null (& $Pad 0 0 0 4)))
+    }
+    $btns = New-Object System.Windows.Forms.FlowLayoutPanel
+    $btns.AutoSize = $true; $btns.WrapContents = $false; $btns.Margin = & $Pad 0 4 0 0
+    $bCopy = & $mk 'Copy'; $bClose = & $mk 'Close'
+    $copyText = $copy.ToString().Trim()
+    $bCopy.Enabled = [bool]$copyText
+    $bCopy.add_Click({ [System.Windows.Forms.Clipboard]::SetText($copyText) }.GetNewClosure())
+    $bClose.add_Click({ $script:hiForm.Close() })
+    if (-not $needCal -and $monitors.Count -and $calInstalled) {
+        $bCal = & $mk 'Recalibrate'; $bCal.add_Click($calClick); $btns.Controls.Add($bCal)
+    }
+    $btns.Controls.AddRange(@($bCopy, $bClose))
+    $root.Controls.Add($btns)
+
+    $f.Controls.Add($root)
+    $f.CancelButton = $bClose
+    $f.add_FormClosed({ $script:hiForm = $null })
+    $f.Show(); $f.Activate()
+}
