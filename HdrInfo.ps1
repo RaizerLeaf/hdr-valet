@@ -246,6 +246,15 @@ public static class HdrLum {
 $script:hiForm = $null
 $HdrCalibrationPfn = 'MicrosoftCorporationII.WindowsHDRCalibration_8wekyb3d8bbwe'
 
+# HDR settings some games have beyond peak brightness / paper white / UI brightness. Shown in
+# HDR display info for the games in your list. Add a game with: Match (a regex on its name in the
+# game list), Name, Settings (setting name, suggested value) and Note (how to adjust it by eye).
+$HdrGameTips = @(
+    @{ Match = '^Cyberpunk 2077'; Name = 'Cyberpunk 2077'
+       Settings = @(, @('Tone-mapping midpoint', '1.0'))
+       Note = 'Lower it (0.6 to 0.8) for deeper blacks in a dark room; raise it (up to about 1.5) if the game looks too dark in a bright room.' }
+)
+
 # Turns a monitor's peak brightness into starting points for a game's HDR settings.
 function Get-HdrAdvice($m) {
     $peak = $null; $cal = $false
@@ -363,6 +372,27 @@ function Show-HdrInfoWindow {
                 "switch to the matching profile in Settings > System > Display > HDR.") $null $gray (& $Pad 0 0 0 6)))
         }
         $root.Controls.Add((& $Label '' $null $null (& $Pad 0 0 0 4)))
+    }
+    if ($monitors.Count) {
+        # Tips for other HDR sliders, for the games in the list that have them.
+        $names = @(); try { if (Test-Path $ListPath) { $names = @(Import-Csv $ListPath -Encoding UTF8 | ForEach-Object { $_.Name }) } } catch { }
+        $tips = @($HdrGameTips | Where-Object { $tip = $_; @($names | Where-Object { $_ -match $tip.Match }).Count })
+        $root.Controls.Add((& $Label 'Game tips' $head $null (& $Pad 0 0 0 2)))
+        $root.Controls.Add((& $Label ("Some games have an extra slider such as tone-mapping midpoint, exposure or HDR brightness. Lower " +
+            "means darker mid-tones and deeper blacks; higher means brighter but flatter. Start at the default and adjust until " +
+            "dark scenes are dark but you can still see into the shadows.") $null $gray (& $Pad 0 0 0 8)))
+        foreach ($tip in $tips) {
+            $root.Controls.Add((& $Label $tip.Name $bold $null (& $Pad 0 0 0 2)))
+            $t = New-Object System.Windows.Forms.TableLayoutPanel
+            $t.AutoSize = $true; $t.ColumnCount = 2; $t.Margin = & $Pad 12 0 0 2
+            foreach ($row in $tip.Settings) {
+                $t.Controls.Add((& $Label $row[0] $null $null (& $Pad 0 2 24 2)))
+                $t.Controls.Add((& $Label $row[1] $bold $null (& $Pad 0 2 0 2)))
+                [void]$copy.AppendLine("$($tip.Name): $($row[0].ToLower()) $($row[1])")
+            }
+            $root.Controls.Add($t)
+            $root.Controls.Add((& $Label $tip.Note $null $gray (& $Pad 12 0 0 8)))
+        }
     }
     $btns = New-Object System.Windows.Forms.FlowLayoutPanel
     $btns.AutoSize = $true; $btns.WrapContents = $false; $btns.Margin = & $Pad 0 4 0 0
