@@ -64,7 +64,9 @@ hdr-games.csv           Your installed games. HDR = Yes/No decides whether HDR s
                           AutoHDR  what the automatic check decided. If you change HDR yourself so it
                                    differs from AutoHDR, your choice is kept from then on.
                         Changes take effect within a couple of seconds; no restart needed.
-hdr-library.csv         Games with native HDR (used to decide HDR for new games).
+hdr-library.csv         Games with native HDR (used to decide HDR for new games). From PCGamingWiki,
+                        CC BY-NC-SA 3.0: see DATA-LICENSE.txt.
+DATA-LICENSE.txt        The license and credit for hdr-library.csv.
 Update-Library.ps1      Downloads hdr-library.csv. A failed or incomplete download never replaces it.
 Scan-Games.ps1          Finds installed games and updates hdr-games.csv.
 HDRValet.exe       Starts the tray app with no window. Built from Launcher.cs by
@@ -99,6 +101,14 @@ Notes
 - If a game crashes or freezes so it never fully closes, HDR stays on: press Win + Alt + B,
   or use "Turn HDR off now".
 - A game's helper programs (crash reporters, installers) are ignored.
-- A game that isn't in the library yet can be set to HDR=Yes in hdr-games.csv yourself.
+- A game that isn't in the library yet can be ticked in Edit game list yourself.
 - Windows may hide new tray icons in the overflow (^) area. To keep it visible, open
   Settings > Personalization > Taskbar > Other system tray icons and turn on Windows PowerShell.
+
+Credits and licenses
+--------------------
+The HDR game list (hdr-library.csv) comes from PCGamingWiki (https://www.pcgamingwiki.com),
+written by the PCGamingWiki contributors and licensed under CC BY-NC-SA 3.0
+(https://creativecommons.org/licenses/by-nc-sa/3.0/). hdr-library.csv is shared under that same
+license, so it may only be used non-commercially. HDR Valet is free, and must stay free while it
+includes the list. Details in DATA-LICENSE.txt.

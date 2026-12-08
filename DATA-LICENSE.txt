@@ -1,0 +1,16 @@
+hdr-library.csv: the HDR game list
+==================================
+
+hdr-library.csv lists PC games with native HDR support. It is made from PCGamingWiki
+(https://www.pcgamingwiki.com), whose content is written by the PCGamingWiki contributors and
+licensed under Creative Commons Attribution-NonCommercial-ShareAlike 3.0 Unported (CC BY-NC-SA 3.0):
+https://creativecommons.org/licenses/by-nc-sa/3.0/
+
+Changes from the original: only games whose HDR support PCGamingWiki lists as native ("true",
+"always on" or "limited") are kept, with just their name, Steam app IDs and HDR support level.
+
+hdr-library.csv, and every updated copy that Update-Library.ps1 downloads, is shared under the same
+CC BY-NC-SA 3.0 license. You may share and adapt it for non-commercial purposes, as long as you
+credit PCGamingWiki and share your changes under the same license.
+
+This license covers hdr-library.csv only, not HDR Valet's code.

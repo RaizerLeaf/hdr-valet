@@ -369,7 +369,7 @@ $menu.add_Opening({
     $miNotify.Checked = $script:Notifications
     $miScan.Enabled = -not $script:scanProc
     $miLib.Enabled = -not $script:libProc
-    $miLib.ToolTipText = 'Library last updated ' + (Get-LibraryAge)
+    $miLib.ToolTipText = 'HDR game list from PCGamingWiki (CC BY-NC-SA 3.0). Last updated ' + (Get-LibraryAge)
     Update-Tray
 })
 

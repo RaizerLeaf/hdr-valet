@@ -229,7 +229,7 @@ function Show-GameListWindow {
         @{ P = 'HDR';         H = 'HDR';        W = 52;  Tip = 'Tick to turn HDR on while this game runs' },
         @{ P = 'Name';        H = 'Game';       Fill = 45 },
         @{ P = 'Launcher';    H = 'Launcher';   W = 120 },
-        @{ P = 'Support';     H = 'Native HDR'; W = 100; Tip = 'Whether the game has its own HDR mode' },
+        @{ P = 'Support';     H = 'Native HDR'; W = 100; Tip = 'Whether the game has its own HDR mode (from PCGamingWiki, CC BY-NC-SA 3.0)' },
         @{ P = 'ChosenBy';    H = 'Set by';     W = 95;  Tip = 'Automatic: follows the HDR library. You: your choice, kept from now on.' },
         @{ P = 'InstallPath'; H = 'Folder';     Fill = 55 }
     )

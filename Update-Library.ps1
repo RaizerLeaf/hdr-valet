@@ -1,5 +1,6 @@
 # Downloads the current list of games with native HDR from PCGamingWiki and saves it as hdr-library.csv.
 # The old file is kept if the download fails or looks incomplete.
+# PCGamingWiki content is CC BY-NC-SA 3.0, so hdr-library.csv is too: see DATA-LICENSE.txt.
 # Last line of output: "LIBRARY: <count> games (<added> added)" on success, or "LIBRARY_FAILED: <reason>".
 param([string]$LibraryPath = (Join-Path $PSScriptRoot 'hdr-library.csv'))
 
