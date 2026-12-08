@@ -1,5 +1,5 @@
 # Builds HDRValet.exe (the windowless launcher, from Launcher.cs) with the app icon: the tray
-# icon's amber "HDR" letters, drawn sharp at every standard icon size. Also writes hdr-icon.ico.
+# icon's green "HDR" letters, drawn sharp at every standard icon size. Also writes hdr-icon.ico.
 # Run by Install-HdrWatcher.ps1 under Windows PowerShell 5.1.
 Add-Type -AssemblyName System.Drawing
 
@@ -12,7 +12,9 @@ $glyphs = @(
     @('XXX.', 'X..X', 'X..X', 'X..X', 'X..X', 'X..X', 'X..X', 'X..X', 'XXX.'),  # D
     @('XXX.', 'X..X', 'X..X', 'X..X', 'XXX.', 'X.X.', 'X..X', 'X..X', 'X..X')   # R
 )
-$amber = [System.Drawing.Color]::FromArgb(255, 176, 0)
+$green = [System.Drawing.Color]::FromArgb(80, 220, 100)   # the tray icon's "HDR on" green
+# The notification picture is made by the app from the same color; remove the old one so it's redrawn.
+Remove-Item (Join-Path $PSScriptRoot 'hdr-icon.png') -ErrorAction SilentlyContinue
 
 function Get-IconPng([int]$size) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -21,7 +23,7 @@ function Get-IconPng([int]$size) {
         $total = (3 * 4 + 2) * $k
         $x0 = [Math]::Floor(($size - $total) / 2); $y0 = [Math]::Floor(($size - 9 * $k) / 2)
         $g = [System.Drawing.Graphics]::FromImage($bmp)
-        $br = New-Object System.Drawing.SolidBrush $amber
+        $br = New-Object System.Drawing.SolidBrush $green
         $g.Clear([System.Drawing.Color]::Transparent)
         for ($i = 0; $i -lt 3; $i++) { for ($y = 0; $y -lt 9; $y++) { for ($x = 0; $x -lt 4; $x++) {
             if ($glyphs[$i][$y][$x] -eq 'X') { $g.FillRectangle($br, $x0 + ($i * 5 + $x) * $k, $y0 + $y * $k, $k, $k) }

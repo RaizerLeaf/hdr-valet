@@ -41,7 +41,7 @@ Right-click (or left-click) the **HDR** tray icon:
 | Show notifications | HDR on/off and new-game notifications. |
 | Exit | Close it until you restart the PC or open it from the Start menu. |
 
-The icon is white when HDR is off, amber when it's on, and gray when paused. Turn on HDR in each game's own settings once; after that it's right every launch.
+The icon works like a traffic light: **green** when HDR is on, **amber** when paused, **red** when HDR is off. Turn on HDR in each game's own settings once; after that it's right every launch.
 
 More detail is in [README.txt](README.txt).
 

@@ -20,7 +20,7 @@ hdr-library.csv lists games with native HDR (560 when it was set up). The app up
 PCGamingWiki by itself once a week (never while you're playing; if you're offline it retries 6 hours
 later), then rechecks your games, so games that are released or gain HDR later are picked up too.
 The app also checks for newly installed games on its own (about 20 seconds after an install
-finishes, plus every 15 minutes, never while you're playing). Any game found in the library is
+finishes, plus once an hour, never while you're playing). Any game found in the library is
 switched to HDR automatically and you get a "New HDR game found" notification. Games are matched by
 Steam app ID, otherwise by name ("Alan Wake 2" = "Alan Wake II").
 
@@ -29,10 +29,10 @@ Xbox app / Game Pass, EA app, Ubisoft Connect, Battle.net, Riot, Rockstar, Amazo
 
 Tray icon
 ---------
-The icon is the letters HDR:
-  white (black on a light taskbar)  HDR is off, watching for games
-  amber                             HDR is on
-  gray                              auto-switching is paused
+The icon is the letters HDR, colored like a traffic light:
+  green   HDR is on
+  amber   auto-switching is paused
+  red     HDR is off, watching for games
 Hover over it to see the status, e.g. "HDR On: Monster Hunter Wilds".
 Right-click (or left-click) for the menu:
   Pause / Resume auto-switching   Stop switching for a while without uninstalling.
@@ -71,7 +71,7 @@ Update-Library.ps1      Downloads hdr-library.csv. A failed or incomplete downlo
 Scan-Games.ps1          Finds installed games and updates hdr-games.csv.
 HDRValet.exe       Starts the tray app with no window. Built from Launcher.cs by
                         Build-Launcher.ps1 (run by Install-HdrWatcher.ps1), which also draws
-                        the app icon: the tray icon's amber HDR letters.
+                        the app icon: the tray icon's green HDR letters.
 Watch-Hdr.ps1           The tray app.
 GameListWindow.ps1      The Edit game list window.
 HdrInfo.ps1             The HDR display info window (reads brightness from the HDR color profile,

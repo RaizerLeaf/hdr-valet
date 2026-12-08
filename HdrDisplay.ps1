@@ -113,30 +113,72 @@ public static class HdrNative {
         return rc;
     }
 
+    [DllImport("psapi.dll", SetLastError = true)] static extern bool EnumProcesses([Out] uint[] ids, uint bytes, out uint bytesReturned);
+    [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr process);
+
+    // Program path per process id, so each process is looked up once instead of every second.
+    static readonly Dictionary<uint, string> pathCache = new Dictionary<uint, string>();
+    static uint[] pidBuffer = new uint[1024];
+    static int findCalls;
+
+    static string QueryPath(uint pid, StringBuilder sb) {
+        IntPtr h = OpenProcess(0x1000, false, (int)pid);     // PROCESS_QUERY_LIMITED_INFORMATION
+        if (h == IntPtr.Zero) return null;
+        try {
+            uint size = (uint)sb.Capacity; sb.Length = 0;
+            return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString() : null;
+        } finally { CloseHandle(h); }
+    }
+
+    static bool IsMatch(string path, string[] folders, string[] excludes) {
+        foreach (var f in folders) {
+            if (!path.StartsWith(f, StringComparison.OrdinalIgnoreCase)) continue;
+            foreach (var x in excludes) { if (path.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0) return false; }
+            return true;
+        }
+        return false;
+    }
+
     // Returns the full path of the first running process that lives under one of the folders
     // (each must end with a backslash) and contains none of the excluded fragments; null if none.
     public static string FindProcessUnder(string[] folders, string[] excludes) {
         if (folders == null || folders.Length == 0) return null;
-        var sb = new StringBuilder(1024);
-        foreach (var p in Process.GetProcesses()) {
-            try {
-                if (p.Id <= 4) continue;
-                IntPtr h = OpenProcess(0x1000, false, p.Id); // PROCESS_QUERY_LIMITED_INFORMATION
-                if (h == IntPtr.Zero) continue;
-                try {
-                    uint size = (uint)sb.Capacity; sb.Length = 0;
-                    if (!QueryFullProcessImageName(h, 0, sb, ref size)) continue;
-                    string path = sb.ToString();
-                    foreach (var f in folders) {
-                        if (!path.StartsWith(f, StringComparison.OrdinalIgnoreCase)) continue;
-                        bool excluded = false;
-                        foreach (var x in excludes) { if (path.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0) { excluded = true; break; } }
-                        if (!excluded) return path;
-                    }
-                } finally { CloseHandle(h); }
-            } finally { p.Dispose(); }
+        uint bytes;
+        while (true) {
+            if (!EnumProcesses(pidBuffer, (uint)(pidBuffer.Length * 4), out bytes)) return null;
+            if (bytes < pidBuffer.Length * 4) break;
+            pidBuffer = new uint[pidBuffer.Length * 2];
         }
-        return null;
+        if (++findCalls >= 60) { findCalls = 0; pathCache.Clear(); }   // full recheck once a minute
+        int n = (int)(bytes / 4);
+        var alive = new HashSet<uint>();
+        var sb = new StringBuilder(1024);
+        string hit = null;
+        for (int i = 0; i < n; i++) {
+            uint pid = pidBuffer[i];
+            if (pid <= 4) continue;
+            alive.Add(pid);
+            string path;
+            if (!pathCache.TryGetValue(pid, out path)) { path = QueryPath(pid, sb); pathCache[pid] = path; }
+            if (hit == null && path != null && IsMatch(path, folders, excludes)) {
+                // A game: confirm it's still the same program (process ids can be reused).
+                string now = QueryPath(pid, sb);
+                pathCache[pid] = now;
+                if (now != null && IsMatch(now, folders, excludes)) hit = now;
+            }
+        }
+        if (pathCache.Count > alive.Count) {
+            var gone = new List<uint>();
+            foreach (var k in pathCache.Keys) if (!alive.Contains(k)) gone.Add(k);
+            foreach (var k in gone) pathCache.Remove(k);
+        }
+        return hit;
+    }
+
+    // Frees memory the app isn't using: tidies the .NET heap and hands idle pages back to Windows.
+    public static void TrimMemory() {
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        using (var me = Process.GetCurrentProcess()) EmptyWorkingSet(me.Handle);
     }
 }
 '@

@@ -143,8 +143,8 @@ $Excludes = @('\_CommonRedist\', '\CommonRedist\', '\Redist\', '\__Installer\', 
 $script:listStamp = [datetime]::MinValue
 $script:folders = @(); $script:names = @{}
 function Update-GameList {
-    if (-not (Test-Path $ListPath)) { $script:folders = @(); return }
-    $stamp = (Get-Item $ListPath).LastWriteTimeUtc
+    if (-not [IO.File]::Exists($ListPath)) { $script:folders = @(); return }
+    $stamp = [IO.File]::GetLastWriteTimeUtc($ListPath)
     if ($stamp -eq $script:listStamp) { return }
     $script:listStamp = $stamp
     try {
@@ -171,7 +171,7 @@ function Initialize-Toasts {
     try {
         $png = Join-Path $PSScriptRoot 'hdr-icon.png'
         if (-not (Test-Path $png)) {
-            $ic = [HdrTrayIcon]::Make(64, [System.Drawing.Color]::FromArgb(255, 176, 0))
+            $ic = [HdrTrayIcon]::Make(64, [System.Drawing.Color]::FromArgb(80, 220, 100))   # same green as the app icon
             $bmp = $ic.ToBitmap(); $bmp.Save($png, [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose(); $ic.Dispose()
         }
         $key = "HKCU:\Software\Classes\AppUserModelId\$AppId"
@@ -302,19 +302,25 @@ function Restore-Sdr([string]$closed) {
 $script:iconKey = ''
 $script:icons = @{}
 function Update-Icons {
+    # Light/dark taskbar and icon size rarely change: check every 10 seconds, not every second.
+    if ($script:iconKey -and $script:iconCheck -and ((Get-Date) - $script:iconCheck).TotalSeconds -lt 10) { return }
+    $script:iconCheck = Get-Date
     $light = $false
-    try { $light = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name SystemUsesLightTheme).SystemUsesLightTheme -eq 1 } catch { }
+    try { $light = [Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize', 'SystemUsesLightTheme', 0) -eq 1 } catch { }
     $size = [System.Windows.Forms.SystemInformation]::SmallIconSize.Width
     $key = "$light/$size"
     if ($key -eq $script:iconKey) { return }
     $script:iconKey = $key
     foreach ($i in $script:icons.Values) { $i.Dispose() }
-    $off = if ($light) { [System.Drawing.Color]::FromArgb(32, 32, 32) } else { [System.Drawing.Color]::FromArgb(240, 240, 240) }
-    $on  = if ($light) { [System.Drawing.Color]::FromArgb(196, 112, 0) } else { [System.Drawing.Color]::FromArgb(255, 176, 0) }
+    # Traffic light: green = HDR on, amber = paused, red = HDR off (darker shades on a light taskbar).
+    $C = { param($r, $g, $b) [System.Drawing.Color]::FromArgb($r, $g, $b) }
+    $on     = if ($light) { & $C 16 150 60 }  else { & $C 80 220 100 }
+    $paused = if ($light) { & $C 200 120 0 }  else { & $C 255 176 0 }
+    $off    = if ($light) { & $C 205 40 40 }  else { & $C 255 85 85 }
     $script:icons = @{
         off    = [HdrTrayIcon]::Make($size, $off)
         on     = [HdrTrayIcon]::Make($size, $on)
-        paused = [HdrTrayIcon]::Make($size, [System.Drawing.Color]::FromArgb(128, 128, 128))
+        paused = [HdrTrayIcon]::Make($size, $paused)
     }
     $script:shownState = ''
 }
@@ -404,7 +410,7 @@ $miLog.add_Click({ if (Test-Path $LogPath) { Start-Process notepad.exe -Argument
 $miNotify.add_Click({ $script:Notifications = -not $script:Notifications; Save-Settings })
 
 # ---- Game scanning: by hand, at start-up, after installs, and every AutoScanMinutes ----
-$AutoScanMinutes = 15
+$AutoScanMinutes = 60   # installs are noticed within seconds anyway; this is just a safety net
 $script:scanManual = $false
 $script:lastScan = [datetime]::MinValue
 $script:scanDue = [datetime]::MinValue      # a change was seen; scan once things settle
@@ -427,7 +433,7 @@ function Start-Scan([bool]$manual) {
 }
 
 # Folders and files that change when a game is installed or removed.
-function Get-WatchStamps {
+function Get-WatchPaths {
     $items = New-Object System.Collections.Generic.List[string]
     try {
         $steam = (Get-ItemProperty 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
@@ -443,12 +449,29 @@ function Get-WatchStamps {
     $items.Add((Join-Path $env:APPDATA 'heroic\nile_config\nile\installed.json'))
     $items.Add((Join-Path $env:APPDATA 'itch\apps'))
     foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.DriveType -eq 'Fixed' -and $d.IsReady) { $items.Add((Join-Path $d.RootDirectory.FullName 'XboxGames')) } }
-    (@($items | Sort-Object -Unique | ForEach-Object { if (Test-Path -LiteralPath $_) { "$_=$((Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks)" } }) -join ';')
+    @($items | Sort-Object -Unique)
+}
+
+# Last-change times of those folders and files. The list itself is worked out every 5 minutes;
+# the times are read with plain .NET calls, which is cheap enough to do every 5 seconds.
+$script:watchPaths = $null
+$script:watchPathsAt = [datetime]::MinValue
+function Get-WatchStamps {
+    if (-not $script:watchPaths -or ((Get-Date) - $script:watchPathsAt).TotalMinutes -ge 5) {
+        $script:watchPaths = @(Get-WatchPaths); $script:watchPathsAt = Get-Date
+    }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($p in $script:watchPaths) {
+        if ([IO.Directory]::Exists($p)) { [void]$sb.Append($p).Append('=').Append([IO.Directory]::GetLastWriteTimeUtc($p).Ticks).Append(';') }
+        elseif ([IO.File]::Exists($p)) { [void]$sb.Append($p).Append('=').Append([IO.File]::GetLastWriteTimeUtc($p).Ticks).Append(';') }
+    }
+    $sb.ToString()
 }
 
 function Complete-Scan {
     $out = $script:scanProc.StandardOutput.ReadToEnd().Trim()
     $script:scanProc.Dispose(); $script:scanProc = $null
+    $script:nextTrim = (Get-Date).AddSeconds(5)
     if ($out -match 'LIST_CHANGED') { Start-Scan $script:scanManual; return }   # list was edited mid-scan: scan again
     $lines = @($out -split "`r?`n")
     $summary = $lines | Where-Object { $_ -match 'games in list' } | Select-Object -First 1
@@ -548,6 +571,11 @@ $script:timer.add_Tick({
     $tickStart = Get-Date
     [HdrWatchdog]::Beat()
     try {
+        # Give unused memory back to Windows: 30 s after start-up, after scans, then every 10 minutes.
+        if (-not $script:nextTrim) { $script:nextTrim = $script:startedAt.AddSeconds(30) }
+        if ($tickStart -ge $script:nextTrim -and -not $script:scanProc -and -not $script:libProc) {
+            [HdrNative]::TrimMemory(); $script:nextTrim = $tickStart.AddMinutes(10)
+        }
         Update-GameList
         Update-Icons
 
