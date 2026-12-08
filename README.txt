@@ -64,6 +64,13 @@ Right-click (or left-click) for the menu:
   Exit                            Closes it until you restart the PC, or until you open
                                   "HDR Valet" from the Start menu.
 
+HDR mods, RTX HDR and Auto HDR
+------------------------------
+Games are ticked automatically only if they have their own HDR mode. If you add HDR another
+way, such as an HDR mod (RenoDX, Special K), NVIDIA RTX HDR or Windows Auto HDR, tick the game
+in Edit game list (or use Add game... if it isn't listed). These all need Windows HDR on, so
+HDR Valet then turns it on for that game. Your tick is kept through future scans.
+
 Files
 -----
 hdr-games.csv           Your installed games. HDR = Yes/No decides whether HDR switches on.

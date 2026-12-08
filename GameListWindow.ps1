@@ -194,7 +194,8 @@ function Show-GameListWindow {
     $intro.AutoSize = $true; $intro.MaximumSize = New-Object System.Drawing.Size (& $S 820), 0
     $intro.Margin = New-Object System.Windows.Forms.Padding 0, 0, 0, (& $S 8)
     $intro.Text = "Ticked games turn HDR on while they're running. Games with native HDR are ticked for you, " +
-                  "and anything you change here stays the way you set it."
+                  "and anything you change here stays the way you set it. Using an HDR mod (like RenoDX), " +
+                  "RTX HDR or Windows Auto HDR? Tick that game too, since they all need Windows HDR on."
 
     # Search + filter
     $top = New-Object System.Windows.Forms.FlowLayoutPanel
