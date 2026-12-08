@@ -356,9 +356,9 @@ function Get-HdrAdvice($m) {
         $notes += ("Screens in this class dim the picture in zones, so bright things on a dark background can have a glow " +
             "(blooming). If it's distracting, try the monitor's local dimming setting.")
     }
-    if ($trueBlack -and $full -gt 0 -and $full -lt $peak * 0.5) {
-        $notes += ("Like most OLEDs, it can only keep about $(& $r10 $full) nits across the whole screen, so very bright " +
-            "full-screen scenes dim a little. That's normal.")
+    if ($full -gt 0 -and $full -lt $peak * 0.5) {
+        $notes += ("The monitor reports it can keep about $(& $r10 $full) nits across the whole screen, so very bright " +
+            "full-screen scenes dim a little. That's normal for screens like this.")
     }
     if ($peak -ge 1400) {
         $notes += "Some games' peak brightness sliders stop at 1000 nits or so. If one doesn't go up to $(& $r10 $peak), set it to its maximum."
@@ -408,7 +408,7 @@ function Update-HdrInfoContent {
     $font = $f.Font
     $bold = New-Object System.Drawing.Font('Segoe UI', 9.75, [System.Drawing.FontStyle]::Bold)
     $head = New-Object System.Drawing.Font('Segoe UI Semibold', 13)
-    $gray = [System.Drawing.SystemColors]::GrayText
+    $gray = [System.Drawing.Color]::FromArgb(64, 64, 64)   # secondary text: lighter than the main text, still easy to read
     $accent = [System.Drawing.Color]::FromArgb(0, 102, 204)
     $maxW = & $S 520
     $Pad = { param($l, $t, $r, $b) New-Object System.Windows.Forms.Padding (& $S $l), (& $S $t), (& $S $r), (& $S $b) }

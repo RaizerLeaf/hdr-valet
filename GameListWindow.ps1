@@ -242,7 +242,7 @@ function Show-GameListWindow {
         if ($c.Tip) { $col.ToolTipText = $c.Tip }
         [void]$g.Columns.Add($col)
     }
-    $g.Columns['InstallPath'].DefaultCellStyle.ForeColor = [System.Drawing.SystemColors]::GrayText
+    $g.Columns['InstallPath'].DefaultCellStyle.ForeColor = [System.Drawing.Color]::FromArgb(64, 64, 64)
     $g.DataSource = $t
     $script:glGrid = $g
 
@@ -271,7 +271,7 @@ function Show-GameListWindow {
     $mk = { param($text) $b = New-Object System.Windows.Forms.Button; $b.Text = $text; $b.AutoSize = $true; $b.Padding = New-Object System.Windows.Forms.Padding (& $S 6), (& $S 2), (& $S 6), (& $S 2); $b }
     $add = & $mk 'Add game...'; $rem = & $mk 'Remove'; $scan = & $mk 'Scan for new games'; $close = & $mk 'Close'
     $status = New-Object System.Windows.Forms.Label; $status.AutoSize = $true; $status.Anchor = 'Left'
-    $status.Margin = New-Object System.Windows.Forms.Padding (& $S 12), (& $S 8), 0, 0; $status.ForeColor = [System.Drawing.SystemColors]::GrayText
+    $status.Margin = New-Object System.Windows.Forms.Padding (& $S 12), (& $S 8), 0, 0; $status.ForeColor = [System.Drawing.Color]::FromArgb(64, 64, 64)
     $left.Controls.AddRange(@($add, $rem, $scan, $status))
     $bottom.Controls.Add($left, 0, 0); $bottom.Controls.Add($close, 1, 0)
     $script:glRemove = $rem; $script:glStatus = $status
