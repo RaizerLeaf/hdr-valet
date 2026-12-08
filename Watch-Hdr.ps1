@@ -1,5 +1,5 @@
 # HDR Valet: tray app that turns Windows HDR on while a game marked HDR=Yes in hdr-games.csv is
-# running, and back off once it closes. Displays that already had HDR on are left alone.
+# running, and back off once it closes (even if HDR was already on before the game started).
 param(
     [string]$ListPath = (Join-Path $PSScriptRoot 'hdr-games.csv'),
     [double]$PollSeconds = 1,
@@ -12,7 +12,7 @@ param(
     [switch]$Auto
 )
 
-$AppVersion = '1.1.0'          # must match the GitHub release tag (v1.1.0) when publishing
+$AppVersion = '1.1.1'          # must match the GitHub release tag (v1.1.1) when publishing
 $UpdateRepo = 'RaizerLeaf/hdr-valet'
 
 $ExitFlag = Join-Path $PSScriptRoot 'exited.flag'
