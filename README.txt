@@ -64,6 +64,11 @@ Right-click (or left-click) for the menu:
                                   kept) and restarts HDR Valet.
   Open log                        What it did and when.
   Show notifications              HDR on/off and new-game notifications. Remembered.
+  Turn off Night light during HDR Turns Windows Night light off before HDR goes on and back on
+                                  3 seconds after HDR goes off (sooner triggered a Windows bug
+                                  that leaves the tint stuck). Settings opens for a moment to
+                                  switch it. Stays off if its schedule ended
+                                  during the game. On by default; remembered.
   Exit                            Closes it until you restart the PC, or until you open
                                   "HDR Valet" from the Start menu.
 
@@ -95,14 +100,16 @@ Watch-Hdr.ps1           The tray app.
 GameListWindow.ps1      The Edit game list window.
 HdrInfo.ps1             The HDR display info window (reads brightness from the HDR color profile,
                         the monitor's EDID, or DirectX).
-HdrDisplay.ps1          Shared code for reading and switching HDR.
+HdrDisplay.ps1          Shared code for reading and switching HDR..ps1          Turns Night light on/off by pressing its button in Settings.
 Install.cmd             Double-click to install (runs Install-HdrWatcher.ps1).
 Uninstall.cmd           Double-click to remove it.
 Install-HdrWatcher.ps1  Sets up the login task and (re)starts the tray app.
                         Run with -Uninstall to remove it.
 hdr-icon.png/.ico       Icons for notifications and the app.
-settings.json           Remembers the notifications choice and which update you were told about.
-state.json              Which displays it turned HDR on for (only while a game is running).
+settings.json           Remembers the notifications and Night light choices, and which update
+                        you were told about.
+state.json              Which displays it turned HDR on for, and whether it paused Night light
+                        (only while a game is running).
 exited.flag             Left by Exit so the auto-restart stays off until you restart the PC.
 watcher.log             What it did and when.
 
