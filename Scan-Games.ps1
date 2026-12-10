@@ -1,5 +1,5 @@
 # Finds installed games (Steam, GOG, Epic, Heroic, Xbox app, EA, Ubisoft, Battle.net, Riot, Rockstar, Amazon,
-# itch.io) and keeps hdr-games.csv up to date:
+# itch.io, and Final Fantasy XIV's Square Enix launcher) and keeps hdr-games.csv up to date:
 #   - New games get HDR=Yes when they are in hdr-library.csv (games with native HDR), otherwise HDR=No.
 #   - AutoHDR records what the automatic check decided. If you change HDR yourself, your choice is kept.
 #   - Rows whose folder is gone are removed, except rows with Launcher=Manual.
@@ -104,6 +104,44 @@ foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node\EA Games', 'HKLM:\SOFTWARE\WOW6432
 
 # ---- itch.io ----
 Get-ChildItem (Join-Path $env:APPDATA 'itch\apps') -Directory | ForEach-Object { Add-Game $_.Name $_.FullName 'itch.io' }
+
+# ---- Battle.net's own install list (product.db) ----
+# Some Blizzard games, like World of Warcraft, never appear in Windows' installed-programs list, so read
+# the install folders from Battle.net's database too. It's protobuf: each path is a string preceded by
+# its length, which tells real paths apart from stray bytes.
+$bnetDb = Join-Path $env:ProgramData 'Battle.net\Agent\product.db'
+if (Test-Path -LiteralPath $bnetDb) {
+    $bytes = [IO.File]::ReadAllBytes($bnetDb)
+    $latin = [Text.Encoding]::GetEncoding(28591).GetString($bytes)   # one character per byte, so indexes match
+    foreach ($m in [regex]::Matches($latin, '[A-Za-z]:/')) {
+        $i = $m.Index; if ($i -lt 1) { continue }
+        $len = [int]$bytes[$i - 1]
+        if ($i -ge 2 -and ($bytes[$i - 2] -band 0x80) -and $len -lt 0x80) { $len = ($bytes[$i - 2] -band 0x7F) + $len * 128 }   # two-byte length
+        if ($len -lt 4 -or $i + $len -gt $bytes.Length) { continue }
+        $p = [Text.Encoding]::UTF8.GetString($bytes, $i, $len)
+        if ($p -match '[\x00-\x1f]') { continue }
+        $p = $p -replace '/', '\'
+        $leaf = Split-Path $p -Leaf
+        if ($p -match '\\ProgramData\\' -or $leaf -match $NotGames) { continue }
+        Add-Game $leaf $p 'Battle.net'
+    }
+}
+
+# ---- Final Fantasy XIV (Square Enix's own launcher, or XIVLauncher) ----
+# Points at the game\ folder, so the Square Enix launcher in boot\ doesn't turn HDR on by itself.
+$xivDirs = New-Object System.Collections.Generic.List[string]
+$xl = Read-Json (Join-Path $env:APPDATA 'XIVLauncher\launcherConfigV3.json')
+if ($xl.GamePath) { $xivDirs.Add([string]$xl.GamePath) }
+Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+    Where-Object { $_.DisplayName -match 'FINAL FANTASY XIV' -and $_.InstallLocation } | ForEach-Object { $xivDirs.Add([string]$_.InstallLocation) }
+Get-PSDrive -PSProvider FileSystem | ForEach-Object {
+    $xivDirs.Add((Join-Path $_.Root 'SquareEnix\FINAL FANTASY XIV - A Realm Reborn'))
+    $xivDirs.Add((Join-Path $_.Root 'Program Files (x86)\SquareEnix\FINAL FANTASY XIV - A Realm Reborn'))
+}
+foreach ($d in $xivDirs) {
+    $game = Join-Path (($d -replace '/', '\').TrimEnd('\')) 'game'
+    if (Test-Path -LiteralPath (Join-Path $game 'ffxiv_dx11.exe')) { Add-Game 'FINAL FANTASY XIV Online' $game 'Square Enix' }
+}
 
 # ---- Installed-programs list: EA, Battle.net, Riot, Epic, Activision, Bethesda, Ubisoft, Amazon Games ----
 $uninstall = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
