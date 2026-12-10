@@ -149,6 +149,11 @@ written by the PCGamingWiki contributors and licensed under CC BY-NC-SA 3.0
 license, so it may only be used non-commercially. HDR Valet is free, and must stay free while it
 includes the list. Details in DATA-LICENSE.txt.
 
+The per-game HDR settings in HDR display info (HdrGameTips.ps1) are based on the HDR
+measurements and setup guides by Kristian Lund at HDR Game Analysis (https://hdrgameanalysis.com),
+which measures what each game really outputs rather than what its sliders say. Games the site
+doesn't cover use PCGamingWiki's HDR notes. Visit the site for the full analysis of each game.
+
 HDR Valet's code is Copyright (C) 2026 RaizerLeaf, licensed under the GNU General Public License
 v3.0 (see LICENSE): you can use, study, change and share it, and shared versions must stay open
 source under the same license.
