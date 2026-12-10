@@ -51,4 +51,5 @@ More detail is in [README.txt](README.txt).
 ## Credits and licenses
 
 - The HDR game list (`hdr-library.csv`) comes from [PCGamingWiki](https://www.pcgamingwiki.com), written by the PCGamingWiki contributors and licensed under [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). The list is shared under the same license, so it may only be used non-commercially. See [DATA-LICENSE.txt](DATA-LICENSE.txt).
+- The per-game HDR settings in HDR display info are based on the measurements and setup guides at [HDR Game Analysis](https://hdrgameanalysis.com) by Kristian Lund, and on PCGamingWiki's HDR notes for games it doesn't cover.
 - HDR Valet's code is Copyright (C) 2026 RaizerLeaf, licensed under the [GNU General Public License v3.0](LICENSE). You can use, study, change and share it; shared versions must stay open source under the same license.
