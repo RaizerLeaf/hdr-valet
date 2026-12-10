@@ -247,81 +247,8 @@ $script:hiForm = $null
 $script:hiGame = $null
 $HdrCalibrationPfn = 'MicrosoftCorporationII.WindowsHDRCalibration_8wekyb3d8bbwe'
 
-# Per-game HDR settings, shown in HDR display info while that game is running.
-#   Match     regex on the game's name in the game list (the first match wins)
-#   Settings  rows of (setting name, value). In a value, {peak} {paper} {ui} are the nits suggested
-#             for your monitor. A value can also be a scriptblock that gets the advice ($a.Peak etc.)
-#             and returns the text, for settings that follow a table of display peaks.
-#   Note      how to fine-tune it by eye, or anything else worth knowing.
-#   Source    where the numbers come from, shown after the note.
-# Sources: HDR Game Analysis (hdrgameanalysis.com), which measures what each game really outputs,
-# where it covers the game; otherwise each game's HDR notes on PCGamingWiki.
-$HdrGameTips = @(
-    @{ Match = '^Alan Wake (2|II)\b'
-       Settings = @(
-           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
-           @('Game brightness', '50 (the default, about 200 nits)'))
-       Note = 'The game outputs exactly the peak you set in Windows HDR Calibration, so calibrate first. Raise brightness a little in a bright room (it goes up to about 500 nits).'
-       Source = 'HDR Game Analysis' }
-    @{ Match = '^CONTROL Resonant'
-       Settings = @(
-           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
-           @('HDR brightness', '50 (the default)'),
-           @('UI brightness', '50 (the default, about 180 nits)'))
-       Note = 'Raising HDR brightness only lifts the foggy shadows and the already very bright highlights. On PC, the RenoDX HDR mod fixes the oversaturated colors and tames the brightest areas. Turn off lens distortion (chromatic aberration) and vignette.'
-       Source = 'HDR Game Analysis' }
-    @{ Match = '^Control( Ultimate Edition)?$'
-       Settings = @(
-           @('Peak brightness', 'Automatic, from Windows HDR Calibration'),
-           @('m_eHDRPreset in renderer.ini', '2'))
-       Note = "Control's menu HDR only reaches about 275 nits. The real HDR is hidden: close the game, open its renderer.ini settings file and set m_eHDRPreset to 2. The Game Pass version has no HDR."
-       Source = 'HDR Game Analysis' }
-    @{ Match = '^Cyberpunk 2077'
-       # Patch 2.51 table, per display peak: Maximum Brightness, Tone-Mapping Midpoint, Paper White slider.
-       # The game outputs about 1.25x the Maximum Brightness value, hence about 0.8x the display's peak.
-       Settings = @(
-           @('HDR mode', 'HDR10 PQ'),
-           @('Maximum brightness', { param($a) if (-not $a.Peak) { return 'About 0.8x your peak' }; if ($a.Peak -lt 400) { return "$([int]([Math]::Round($a.Peak * 0.8 / 10) * 10))" }
-                                     "$([int]([Math]::Round((Get-HdrTableValue $a.Peak @(400,330, 600,490, 800,640, 1000,800, 1250,1000, 1500,1190, 1750,1390, 2000,1590, 2500,1990, 3000,2390) -Interpolate) / 10) * 10))" }),
-           @('Tone-mapping midpoint', { param($a) if (-not $a.Peak) { return '0.9' }
-                                        (Get-HdrTableValue $a.Peak @(400,0.7, 600,0.8, 800,0.9, 1500,1.0)).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }),
-           @('Paper white (sets HUD brightness)', { param($a) if (-not $a.Peak) { return '200' }
-                                                    "$(Get-HdrTableValue $a.Peak @(400,100, 600,140, 800,170, 1000,200))" }),
-           @('HDR10 PQ saturation', '0'),
-           @('Film grain', 'Off'))
-       Note = "Maximum brightness is set below your peak because the game outputs about 1.25x what the slider says. If daytime looks too bright, lower the midpoint by 0.1. With film grain on, set maximum brightness to your full peak and the midpoint to 0.8."
-       Source = 'HDR Game Analysis, patch 2.51' }
-    @{ Match = '^DEATH STRANDING'
-       Settings = @(, @('Luminosity', 'Match your peak, {peak} nits'))
-       Note = "The HDR option only shows up in the game's settings while Windows HDR is on, which HDR Valet does as the game starts. Use the slider's on-screen guide."
-       Source = 'PCGamingWiki' }
-    @{ Match = '^FINAL FANTASY VII REBIRTH'
-       # Measured HDR luminance steps: 1 = 330 nits ... 10 = 1000 nits.
-       Settings = @(
-           @('Brightness', '0 (1 or 2 in a bright room)'),
-           @('HDR luminance', { param($a) if (-not $a.Peak) { return '10' }
-                                $n = Get-HdrTableValue $a.Peak @(330,1, 400,2, 480,3, 550,4, 630,5, 700,6, 780,7, 850,8, 930,9, 1000,10)
-                                "$n ($(@(330,400,480,550,630,700,780,850,930,1000)[$n - 1]) nits)" }))
-       Note = 'Brightness raises the black level too, so keep it low. The game stops at 1000 nits; on PC the RenoDX HDR mod adds better settings and up to 4000 nits.'
-       Source = 'HDR Game Analysis' }
-    @{ Match = '^FINAL FANTASY VII REMAKE'
-       Settings = @()
-       Note = "Use the game's own HDR brightness screen. Some indoor areas (Seventh Heaven, Cloud's apartment) look much brighter than the rest: that's the game, not your settings."
-       Source = 'PCGamingWiki and player reports' }
-    @{ Match = '^Monster Hunter Wilds'
-       # Measured peak per Max Brightness value (with Highlight Brightness 20): 10 = 500, 15 = 600,
-       # 25 = 700, 50 = 800, 100 = 885 nits. Pick the highest that the display can show.
-       Settings = @(
-           @('Max brightness', { param($a) if (-not $a.Peak) { return '100' }
-                                 if ($a.Peak -lt 500) { return '10 or a little lower' }
-                                 "$(Get-HdrTableValue $a.Peak @(500,10, 600,15, 700,25, 800,50, 885,100))" }),
-           @('Highlight brightness', '20'),
-           @('Overall brightness', { param($a) if ($a.Peak -and $a.Peak -lt 800) { '9 (or 8)' } else { '10 (the default)' } }),
-           @('Shadow brightness', '8'),
-           @('UI brightness', '10 (150 nits) or 11 (200 nits)'))
-       Note = "Don't use the game's peak brightness setup screen: it shows much more than the game outputs. Wilds' HDR stops at about 885 nits. On PC, the RenoDX HDR mod is recommended. Measured in the demo."
-       Source = 'HDR Game Analysis' }
-)
+# Per-game HDR settings ($HdrGameTips) live in their own file.
+. (Join-Path $PSScriptRoot 'HdrGameTips.ps1')
 
 # Looks up a value from a table of (display peak, value) pairs: the row for the highest peak the
 # display reaches (the first row if it's below all of them), or with -Interpolate, in between rows.

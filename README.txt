@@ -100,7 +100,10 @@ Watch-Hdr.ps1           The tray app.
 GameListWindow.ps1      The Edit game list window.
 HdrInfo.ps1             The HDR display info window (reads brightness from the HDR color profile,
                         the monitor's EDID, or DirectX).
-HdrDisplay.ps1          Shared code for reading and switching HDR..ps1          Turns Night light on/off by pressing its button in Settings.
+HdrGameTips.ps1         Per-game HDR settings shown in HDR display info, worked out for your
+                        monitor's peak brightness.
+HdrDisplay.ps1          Shared code for reading and switching HDR.
+NightLight.ps1          Turns Night light on/off by pressing its button in Settings.
 Install.cmd             Double-click to install (runs Install-HdrWatcher.ps1).
 Uninstall.cmd           Double-click to remove it.
 Install-HdrWatcher.ps1  Sets up the login task and (re)starts the tray app.
