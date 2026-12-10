@@ -3,7 +3,8 @@ HDR Valet
 
 Turns Windows HDR on while an HDR game is running, and back off once it closes (right away after a
 play session; something that closes within 30 seconds of starting, usually a launcher, gets an
-8-second grace period). HDR is only for games: if it was already on when a game started, it's
+8-second grace period). After a play session, HDR goes off as soon as the game's window closes,
+without waiting for the game to finish shutting down in the background. HDR is only for games: if it was already on when a game started, it's
 left alone while you play and turned off when the game closes too.
 It starts when you log in and lives in the system tray, with no window. To open it yourself,
 double-click HDRValet.exe in this folder, or search the Start menu for "HDR Valet".
@@ -35,7 +36,10 @@ The icon is the letters HDR, colored like a traffic light:
   red     HDR is off, watching for games
 Hover over it to see the status, e.g. "HDR On: Monster Hunter Wilds".
 Right-click (or left-click) for the menu:
-  Pause / Resume auto-switching   Stop switching for a while without uninstalling.
+  Pause / Resume auto-switching HDR
+                                  Stop switching HDR for a while without uninstalling.
+  Pause / Resume auto Night light Leave Night light alone during HDR games, for example late at
+                                  night when you'd rather keep it on. Remembered until you resume.
   Turn HDR on now / off now       Manual switch. HDR you turn on by hand stays on until you turn
                                   it off, or until an HDR game you play closes.
   Edit game list                  A window listing your games: tick HDR for the ones that should
@@ -64,11 +68,12 @@ Right-click (or left-click) for the menu:
                                   kept) and restarts HDR Valet.
   Open log                        What it did and when.
   Show notifications              HDR on/off and new-game notifications. Remembered.
-  Turn off Night light during HDR Turns Windows Night light off before HDR goes on and back on
-                                  3 seconds after HDR goes off (sooner triggered a Windows bug
-                                  that leaves the tint stuck). Settings opens for a moment to
-                                  switch it. Stays off if its schedule ended
-                                  during the game. On by default; remembered.
+  Night light                     Windows Night light is turned off right after HDR goes on, and
+                                  back on 3 seconds after HDR goes off (sooner triggered a
+                                  Windows bug that leaves the tint stuck). Both happen while the
+                                  screen is still black from the HDR switch, so you don't see
+                                  Settings opening to switch it. Stays off if its schedule ended
+                                  during the game. Use "Pause auto Night light" to leave it alone.
   Exit                            Closes it until you restart the PC, or until you open
                                   "HDR Valet" from the Start menu.
 
@@ -134,7 +139,7 @@ with Launcher set to Manual, HDR set to Yes, and InstallPath set to the game's f
 Notes
 -----
 - Turn on HDR in each game's own settings once; after that it will be correct every launch.
-- If a game crashes or freezes so it never fully closes, HDR stays on: press Win + Alt + B,
+- If a game freezes with its window still open, HDR stays on: press Win + Alt + B,
   or use "Turn HDR off now".
 - A game's helper programs (crash reporters, installers) are ignored.
 - A game that isn't in the library yet can be ticked in Edit game list yourself.

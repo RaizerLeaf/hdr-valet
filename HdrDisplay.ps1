@@ -139,9 +139,13 @@ public static class HdrNative {
         return false;
     }
 
+    // Process ids of every matching process found by the last FindProcessUnder call.
+    public static uint[] HitPids = new uint[0];
+
     // Returns the full path of the first running process that lives under one of the folders
     // (each must end with a backslash) and contains none of the excluded fragments; null if none.
     public static string FindProcessUnder(string[] folders, string[] excludes) {
+        HitPids = new uint[0];
         if (folders == null || folders.Length == 0) return null;
         uint bytes;
         while (true) {
@@ -154,17 +158,18 @@ public static class HdrNative {
         var alive = new HashSet<uint>();
         var sb = new StringBuilder(1024);
         string hit = null;
+        var hits = new List<uint>();
         for (int i = 0; i < n; i++) {
             uint pid = pidBuffer[i];
             if (pid <= 4) continue;
             alive.Add(pid);
             string path;
             if (!pathCache.TryGetValue(pid, out path)) { path = QueryPath(pid, sb); pathCache[pid] = path; }
-            if (hit == null && path != null && IsMatch(path, folders, excludes)) {
+            if (path != null && IsMatch(path, folders, excludes)) {
                 // A game: confirm it's still the same program (process ids can be reused).
                 string now = QueryPath(pid, sb);
                 pathCache[pid] = now;
-                if (now != null && IsMatch(now, folders, excludes)) hit = now;
+                if (now != null && IsMatch(now, folders, excludes)) { if (hit == null) hit = now; hits.Add(pid); }
             }
         }
         if (pathCache.Count > alive.Count) {
@@ -172,7 +177,38 @@ public static class HdrNative {
             foreach (var k in pathCache.Keys) if (!alive.Contains(k)) gone.Add(k);
             foreach (var k in gone) pathCache.Remove(k);
         }
+        HitPids = hits.ToArray();
         return hit;
+    }
+
+    // Whether any of these processes shows a window: visible, not cloaked, not a tool window, with a
+    // size. A game that's quitting usually closes its window seconds before its process ends.
+    delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+    public static bool HasWindow(uint[] pids) {
+        if (pids == null || pids.Length == 0) return false;
+        var set = new HashSet<uint>(pids);
+        bool found = false;
+        EnumWindows((h, l) => {
+            uint pid;
+            if (!IsWindowVisible(h)) return true;
+            GetWindowThreadProcessId(h, out pid);
+            if (!set.Contains(pid)) return true;
+            if ((GetWindowLong(h, -20) & 0x80) != 0) return true;                 // WS_EX_TOOLWINDOW
+            int cloaked;
+            if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;   // DWMWA_CLOAKED
+            RECT r;   // a minimized game still counts
+            if (!IsIconic(h) && (!GetWindowRect(h, out r) || r.Right - r.Left < 64 || r.Bottom - r.Top < 64)) return true;
+            found = true; return false;
+        }, IntPtr.Zero);
+        return found;
     }
 
     // Frees memory the app isn't using: tidies the .NET heap and hands idle pages back to Windows.

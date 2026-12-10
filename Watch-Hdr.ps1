@@ -259,14 +259,16 @@ function Set-AllHdr([bool]$on, [switch]$Track) {
 
 # ---- Night light: off while HDR is on, back on afterwards ----
 # Night light on top of HDR shifts colors, and Windows has a bug where switching HDR while Night
-# light is on can leave its tint stuck. So it's turned off before HDR goes on, and back on a few
-# seconds after HDR goes off (turning it on right away triggered the same bug in testing).
+# light is on can leave its tint stuck. So it's turned off right after HDR goes on, and back on a
+# few seconds after HDR goes off (right away triggered the same bug in testing). Both happen while
+# the monitor is still black from the HDR switch (about 5 s), so Settings opening isn't seen.
 # NightLight.ps1 presses the button in Settings (Windows has no API for it); it runs as its own
-# process and takes a second or two, with Settings shown briefly.
+# process and takes a second or two.
 $NightLightDelaySeconds = 3
 $script:nlPaused = $false       # this app turned Night light off
 $script:nlUntil = $null         # when its schedule would have turned it off anyway
 $script:nlResumeAt = $null      # when to turn it back on
+$script:nlTimer = $null
 function Invoke-NightLight([string]$action) {
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -295,7 +297,15 @@ function Suspend-NightLight {
     } elseif (-not $r -or $r.Result -eq 'Failed') { Write-Log '  Could not check Night light (Settings page not found)' }
 }
 function Resume-NightLight {   # after HDR is off: turns Night light back on a little later
-    if ($script:nlPaused -and -not $script:nlResumeAt) { $script:nlResumeAt = (Get-Date).AddSeconds($NightLightDelaySeconds) }
+    if (-not $script:nlPaused -or $script:nlResumeAt) { return }
+    $script:nlResumeAt = (Get-Date).AddSeconds($NightLightDelaySeconds)
+    # Its own one-shot timer, so it happens on time (the main loop only ticks once a second) and
+    # Settings opens while the screen is still black from the HDR switch.
+    if (-not $script:nlTimer) {
+        $script:nlTimer = New-Object System.Windows.Forms.Timer
+        $script:nlTimer.add_Tick({ $script:nlTimer.Stop(); try { Update-NightLight } catch { Write-Log "Error: $($_.Exception.Message)" } })
+    }
+    $script:nlTimer.Stop(); $script:nlTimer.Interval = [int]($NightLightDelaySeconds * 1000); $script:nlTimer.Start()
 }
 function Update-NightLight {   # every tick
     if (-not $script:nlResumeAt -or (Get-Date) -lt $script:nlResumeAt) { return }
@@ -344,12 +354,12 @@ function Start-HdrCalibration {
     if (-not (Get-AppxPackage -Name 'MicrosoftCorporationII.WindowsHDRCalibration' -ErrorAction SilentlyContinue)) {
         Start-Process "ms-windows-store://pdp/?PFN=$HdrCalibrationPfn"; return
     }
-    Suspend-NightLight   # it would skew the calibration
     foreach ($d in [HdrNative]::GetDisplays()) {
         if ($d.Supported -and -not $d.On -and [HdrNative]::SetHdr($d, $true) -eq 0) {
             $script:calHdr[$d.Key] = $d.Name; Write-Log "  HDR on for calibration: $($d.Name)"
         }
     }
+    Suspend-NightLight   # it would skew the calibration
     $script:calStart = Get-Date
     Start-Process "shell:AppsFolder\$HdrCalibrationPfn!App"
     Write-Log 'Opened Windows HDR Calibration'
@@ -419,6 +429,9 @@ $script:paused = $false
 $script:hdrOn = $false
 $script:turnedOn = @{}
 $script:activeGame = $null
+$script:gamePids = New-Object 'System.Collections.Generic.HashSet[uint32]'   # the running game's processes
+$script:lastNewPid = [datetime]::MinValue; $script:hadWindow = $false; $script:noWindowSince = $null
+$script:closingPids = $null   # a game whose window closed, still exiting
 $script:lastSeen = [datetime]::MinValue
 $script:gameStart = [datetime]::MinValue
 $script:shownState = ''
@@ -448,7 +461,10 @@ $miUpdate = $menu.Items.Add('')          # "Update to v1.2.0...": only shown whe
 $miUpdate.Visible = $false
 $miUpdate.Font = New-Object System.Drawing.Font($menu.Font, [System.Drawing.FontStyle]::Bold)
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-$miPause  = $menu.Items.Add('Pause auto-switching')
+$miPause  = $menu.Items.Add('Pause auto-switching HDR')
+$miPause.ToolTipText = 'Stop switching HDR for games. Night light is left alone too, since it only changes with HDR.'
+$miNight  = $menu.Items.Add('Pause auto Night light')
+$miNight.ToolTipText = 'Leave Windows Night light alone during HDR games (for example late at night). Remembered.'
 $miToggle = $menu.Items.Add('Turn HDR on now')
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $miEdit   = $menu.Items.Add('Edit game list')
@@ -458,18 +474,16 @@ $miLib    = $menu.Items.Add('Update HDR library now')
 $miCheck  = $menu.Items.Add('Check for updates')
 $miLog    = $menu.Items.Add('Open log')
 $miNotify = $menu.Items.Add('Show notifications')
-$miNight  = $menu.Items.Add('Turn off Night light during HDR')
-$miNight.ToolTipText = 'Night light distorts HDR colors. Settings opens for a moment to switch it.'
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $miExit   = $menu.Items.Add('Exit')
 
 $menu.add_Opening({
     $script:hdrOn = @([HdrNative]::GetDisplays() | Where-Object { $_.Supported -and $_.On }).Count -gt 0
     $miStatus.Text = Get-StatusText
-    $miPause.Text = if ($script:paused) { 'Resume auto-switching' } else { 'Pause auto-switching' }
+    $miPause.Text = if ($script:paused) { 'Resume auto-switching HDR' } else { 'Pause auto-switching HDR' }
+    $miNight.Text = if ($script:PauseNightLight) { 'Pause auto Night light' } else { 'Resume auto Night light' }
     $miToggle.Text = if ($script:hdrOn) { 'Turn HDR off now' } else { 'Turn HDR on now' }
     $miNotify.Checked = $script:Notifications
-    $miNight.Checked = $script:PauseNightLight
     $miScan.Enabled = -not $script:scanProc
     $miLib.Enabled = -not $script:libProc
     $miLib.ToolTipText = 'HDR game list from PCGamingWiki (CC BY-NC-SA 3.0). Last updated ' + (Get-LibraryAge)
@@ -494,8 +508,8 @@ $miToggle.add_Click({
             Resume-NightLight
         } else {
             Write-Log 'Manual: HDR on'
-            Suspend-NightLight
             [void](Set-AllHdr $true)
+            Suspend-NightLight
         }
         $script:hdrOn = -not $script:hdrOn
         Update-Tray
@@ -509,7 +523,11 @@ $miInfo.add_Click({ try { Show-HdrInfoWindow } catch { Write-Log "Could not open
 $miEdit.add_Click({ try { Show-GameListWindow } catch { Write-Log "Could not open the game list: $($_.Exception.Message)" } })
 $miLog.add_Click({ if (Test-Path $LogPath) { Start-Process notepad.exe -ArgumentList "`"$LogPath`"" } })
 $miNotify.add_Click({ $script:Notifications = -not $script:Notifications; Save-Settings })
-$miNight.add_Click({ $script:PauseNightLight = -not $script:PauseNightLight; Save-Settings })
+$miNight.add_Click({
+    $script:PauseNightLight = -not $script:PauseNightLight   # (the setting means "turn Night light off during HDR")
+    Write-Log $(if ($script:PauseNightLight) { 'Resumed auto Night light' } else { 'Paused auto Night light' })
+    Save-Settings
+})
 
 # ---- Game scanning: by hand, at start-up, after installs, and every AutoScanMinutes ----
 $AutoScanMinutes = 60   # installs are noticed within seconds anyway; this is just a safety net
@@ -762,11 +780,38 @@ $script:timer.add_Tick({
 
         if (-not $script:paused) {
             $hit = [HdrNative]::FindProcessUnder([string[]]$script:folders, [string[]]$Excludes)
+            $pids = [HdrNative]::HitPids
+            if ($script:closingPids) {
+                # A game whose window closed is still finishing in the background: it isn't a new game,
+                # unless a new process starts or its window comes back.
+                if (-not $hit) { $script:closingPids = $null }
+                elseif (@($pids | Where-Object { $script:closingPids -notcontains $_ }).Count -or [HdrNative]::HasWindow($pids)) { $script:closingPids = $null }
+                else { $hit = $null }
+            }
             if ($hit) {
                 $script:lastSeen = Get-Date
-                if (-not $script:activeGame) {
+                if ($script:activeGame) {
+                    # Switch HDR off as soon as the game's window closes, instead of waiting for its process to
+                    # end (that can take several seconds, with the desktop showing in HDR meanwhile). Not while
+                    # a launcher hands over to the game: only after the game had a window, ran LauncherSeconds,
+                    # and no new process started in the last 10 seconds. A minimized game still has a window.
+                    foreach ($p in $pids) { if (-not $script:gamePids.Contains($p)) { [void]$script:gamePids.Add($p); $script:lastNewPid = Get-Date } }
+                    if ([HdrNative]::HasWindow($pids)) { $script:hadWindow = $true; $script:noWindowSince = $null }
+                    elseif (-not $script:noWindowSince) { $script:noWindowSince = Get-Date }
+                    elseif ($script:hadWindow -and ((Get-Date) - $script:noWindowSince).TotalSeconds -ge 0.9 -and
+                            ((Get-Date) - $script:gameStart).TotalSeconds -ge $LauncherSeconds -and ((Get-Date) - $script:lastNewPid).TotalSeconds -ge 10) {
+                        Write-Log "Game window closed: $($script:activeGame) (switching HDR off while it finishes)"
+                        $closed = $script:activeGame
+                        $script:activeGame = $null
+                        $script:closingPids = $pids
+                        Restore-Sdr $closed
+                    }
+                } else {
                     $script:activeGame = Get-GameName $hit
                     $script:gameStart = Get-Date
+                    $script:gamePids = New-Object 'System.Collections.Generic.HashSet[uint32]'
+                    foreach ($p in $pids) { [void]$script:gamePids.Add($p) }
+                    $script:lastNewPid = Get-Date; $script:hadWindow = $false; $script:noWindowSince = $null
                     if (((Get-Date) - $script:startedAt).TotalSeconds -lt 15) {
                         # The app (re)started while the game was already running. Don't switch HDR in the
                         # middle of a game; if HDR is on, it's for this game, so switch it off when it closes.
@@ -775,8 +820,8 @@ $script:timer.add_Tick({
                         Save-HdrState
                     } else {
                         Write-Log "Game started: $($script:activeGame) ($hit)"
-                        Suspend-NightLight   # before HDR goes on, or Night light can get stuck
                         $changed = @(Set-AllHdr $true -Track)
+                        Suspend-NightLight   # while the screen is black from the switch
                         # HDR that was already on is left alone now, but turned off with the rest when
                         # the game closes (Windows desktop HDR isn't wanted outside games).
                         foreach ($d in [HdrNative]::GetDisplays()) {

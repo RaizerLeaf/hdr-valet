@@ -10,10 +10,11 @@ HDR Valet sits in the system tray as a small **HDR** icon. When a game with nati
 - **All the usual launchers:** Steam, GOG Galaxy, Epic Games, Heroic (Epic, GOG, Amazon), Legendary, Xbox app / Game Pass, EA app, Ubisoft Connect, Battle.net, Riot, Rockstar, Amazon Games and itch.io.
 - **Picks up new games by itself:** install a game and it's checked within about 20 seconds, so new HDR games just work.
 - **Handles launchers:** HDR doesn't flicker off when a launcher hands over to the actual game.
+- **Switches off as soon as you quit:** HDR goes off when the game's window closes, not seconds later when the game finally finishes shutting down in the background.
 - **Game list window:** tick or untick HDR per game, add games it can't find, search, and see which games have native HDR.
 - **Works with HDR mods, RTX HDR and Auto HDR:** RenoDX, Special K, NVIDIA RTX HDR and Windows Auto HDR all need Windows HDR on. Tick the game in the game list and HDR turns on for it like any native HDR game.
 - **HDR display info:** shows your monitor's real peak brightness (from your Windows HDR Calibration profile, or what the monitor reports) and suggests **peak brightness**, **paper white** and **UI brightness** to set in games. Open it while a game is running to see that game's own HDR settings, such as Cyberpunk 2077's tone-mapping midpoint, worked out for your monitor's peak brightness. It covers over 70 games with native HDR, using the measurements from [HDR Game Analysis](https://hdrgameanalysis.com). If your monitor isn't calibrated, it explains Windows HDR Calibration and opens it for you.
-- **Pauses Night light:** Windows Night light distorts HDR colors, and a Windows bug can leave its tint stuck when HDR switches while it's on. HDR Valet turns it off before HDR goes on and back on a few seconds after HDR goes off (Settings opens for a moment to switch it). If its schedule ended during the game, it stays off. Untick **Turn off Night light during HDR** in the menu to leave it alone.
+- **Pauses Night light:** Windows Night light distorts HDR colors, and a Windows bug can leave its tint stuck when HDR switches while it's on. HDR Valet turns it off right after HDR goes on and back on a few seconds after HDR goes off, while the screen is still black from the switch, so you don't see Settings opening to switch it. If its schedule ended during the game, it stays off. Use **Pause auto Night light** in the menu to leave it alone, for example late at night.
 - **Tells you about updates:** checks GitHub once a day for a new version and shows a notification with an **Update now** button. Nothing is downloaded until you click it; your game list and settings are kept.
 - **Looks after itself:** restarts itself if it ever stops, and remembers what it switched on, so HDR still turns off even after a restart mid-game.
 
@@ -34,7 +35,8 @@ Right-click (or left-click) the **HDR** tray icon:
 
 | Menu item | What it does |
 |---|---|
-| Pause / Resume auto-switching | Stop switching for a while. |
+| Pause / Resume auto-switching HDR | Stop switching HDR for a while. |
+| Pause / Resume auto Night light | Leave Night light alone during HDR games, for example late at night when you'd rather keep it on. Remembered until you resume it. |
 | Turn HDR on now / off now | Manual switch. |
 | Edit game list | Choose which games switch HDR on. |
 | HDR display info | Your monitor's brightness and suggested in-game HDR settings. |
@@ -43,7 +45,7 @@ Right-click (or left-click) the **HDR** tray icon:
 | Check for updates | See if there's a newer HDR Valet (it also checks daily). When there is, **Update to v…** appears at the top of the menu. |
 | Open log | What it did and when. |
 | Show notifications | HDR on/off and new-game notifications. |
-| Turn off Night light during HDR | Turns Windows Night light off while HDR is on, and back on afterwards. On by default. |
+
 | Exit | Close it until you restart the PC or open it from the Start menu. |
 
 The icon works like a traffic light: **green** when HDR is on, **amber** when paused, **red** when HDR is off. Turn on HDR in each game's own settings once; after that it's right every launch.
