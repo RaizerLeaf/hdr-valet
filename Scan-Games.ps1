@@ -11,6 +11,7 @@ param(
 
 $ErrorActionPreference = 'SilentlyContinue'
 $found = New-Object System.Collections.Generic.List[object]
+$splitFolders = New-Object System.Collections.Generic.HashSet[string]   # game folders now listed as one row per version
 
 function Add-Game([string]$name, [string]$path, [string]$launcher, [string]$appId = '') {
     if (-not $name -or -not $path) { return }
@@ -123,7 +124,19 @@ if (Test-Path -LiteralPath $bnetDb) {
         $p = $p -replace '/', '\'
         $leaf = Split-Path $p -Leaf
         if ($p -match '\\ProgramData\\' -or $leaf -match $NotGames) { continue }
-        Add-Game $leaf $p 'Battle.net'
+        # World of Warcraft keeps each version (_retail_, _classic_, _forever_ ...) in its own folder with its
+        # own Wow*.exe, and Battle.net creates them all even when only some are installed. List each installed
+        # version on its own so HDR can be set per version.
+        $versions = @(Get-ChildItem -LiteralPath $p -Directory | Where-Object { $_.Name -match '^_\w+_$' -and
+            (Get-ChildItem -LiteralPath $_.FullName -File -Filter 'Wow*.exe' | Where-Object { $_.Name -match '^Wow\w*\.exe$' }) })
+        if ($versions.Count) {
+            [void]$splitFolders.Add($p.TrimEnd('\').ToLowerInvariant())
+            foreach ($v in $versions) {
+                $words = (Get-Culture).TextInfo.ToTitleCase(($v.Name.Trim('_') -replace '_', ' '))
+                $name = if ($v.Name -eq '_retail_') { $leaf } else { "$leaf ($words)" }
+                Add-Game $name $v.FullName 'Battle.net'
+            }
+        } else { Add-Game $leaf $p 'Battle.net' }
     }
 }
 
@@ -213,6 +226,16 @@ foreach ($g in $games) {
     }
 }
 foreach ($row in $existing.Values) {
+    $rowKey = ($row.InstallPath -replace '/', '\').TrimEnd('\').ToLowerInvariant()
+    if ($row.Launcher -ne 'Manual' -and $splitFolders.Contains($rowKey)) {
+        # The old single row for a game now split by version: if HDR was set by hand there, carry that
+        # choice over to each version, then drop the row.
+        $rowAuto = if ($row.PSObject.Properties['AutoHDR'] -and $row.AutoHDR) { $row.AutoHDR } else { $row.HDR }
+        if ($row.HDR -ne $rowAuto) {
+            foreach ($o in $out) { if ($o.InstallPath.ToLowerInvariant().StartsWith($rowKey + '\') -and $o.HDR -ne $row.HDR) { $o.HDR = $row.HDR; if ($row.HDR -eq 'Yes') { $hdrAdded.Add($o.Name) } } }
+        }
+        $removed++; continue
+    }
     if ($row.Launcher -eq 'Manual' -or (Test-Path -LiteralPath $row.InstallPath)) {
         $out.Add([pscustomobject]@{ HDR = $row.HDR; Name = $row.Name; Launcher = $row.Launcher; Support = $row.Support; AutoHDR = $(if ($row.PSObject.Properties['AutoHDR']) { $row.AutoHDR } else { '' }); InstallPath = $row.InstallPath })
     } else { $removed++ }
