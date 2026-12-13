@@ -68,14 +68,13 @@ Right-click (or left-click) for the menu:
                                   kept) and restarts HDR Valet.
   Open log                        What it did and when.
   Show notifications              HDR on/off and new-game notifications. Remembered.
-  Night light                     Windows Night light is turned off right after HDR goes on, and
-                                  back on 3 seconds after HDR goes off (sooner triggered a
-                                  Windows bug that leaves the tint stuck). Both happen while the
-                                  screen is still black from the HDR switch, so you don't see
-                                  Settings opening to switch it. Stays off if its schedule ended
-                                  during the game. Use "Pause auto Night light" to leave it alone.
-                                  If the PC sleeps mid-game and Night light comes back on
-                                  when it wakes, HDR goes back on first, then Night light off.
+  Night light                     When a game starts: HDR on first, then Night light off if
+                                  it was on (left alone if it was off). When the game closes:
+                                  Night light back on (only if it was on before), then HDR off.
+                                  Stays off if its schedule ended during the game. If the PC
+                                  sleeps mid-game and Night light comes back on when it wakes,
+                                  HDR goes back on first, then Night light off.
+                                  Use "Pause auto Night light" to leave it alone.
   Exit                            Closes it until you restart the PC, or until you open
                                   "HDR Valet" from the Start menu.
 
