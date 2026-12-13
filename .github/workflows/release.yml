@@ -2,15 +2,19 @@
 #
 # Follows the manual release process:
 #   1. AppVersion in Watch-Hdr.ps1 must match the release tag (vX.Y.Z), because the in-app updater
-#      compares the two. If the merged PR already set a new, unreleased version (say for a 1.2.0),
-#      that version is released as is. Otherwise the patch number goes up by one and a
+#      compares the two. If that version has no GitHub release yet (the PR set a new version, say
+#      1.2.0, or an earlier release was deleted or never finished), that version is released as is,
+#      from its tag if the tag already exists. Otherwise the patch number goes up by one and a
 #      "Version X.Y.Z" commit is pushed to main, like the manual releases do.
 #   2. The tag vX.Y.Z is pushed and HDR-Valet-X.Y.Z.zip is built with git archive (CRLF line endings,
 #      everything under an "HDR Valet/" folder), byte for byte what the manual releases contain.
 #   3. A GitHub release "HDR Valet X.Y.Z" is published with the zip, so the updater offers it.
+#      Its notes come from .github/release-notes/vX.Y.Z.md when that file exists on main;
+#      otherwise they are the PR title plus the usual Updating / New install footer.
 #
-# No release is made when the PR only changes files that don't ship (.github/), or when the PR has
-# the "skip-release" label. Run it by hand from the Actions tab to release whatever is on main.
+# A version bump is skipped when the PR only changes files that don't ship (.github/), or when the
+# PR has the "skip-release" label; an unreleased current version is still published then.
+# Run it by hand from the Actions tab to release whatever is on main.
 name: Release
 
 on:
@@ -62,13 +66,14 @@ jobs:
           if echo "$files" | grep -v '^$' | grep -qv '^\.github/'; then
             echo "ship=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only .github/ changed: nothing ships, so no release."
+            echo "Only .github/ changed: nothing new ships."
             echo "ship=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Pick the version and push the version bump
-        if: steps.scope.outputs.ship == 'true'
         id: version
+        env:
+          SHIP: ${{ steps.scope.outputs.ship }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -77,12 +82,10 @@ jobs:
             git reset --quiet --hard origin/main
             current=$(sed -n "s/^\$AppVersion = '\([0-9.]*\)'.*/\1/p" Watch-Hdr.ps1)
             [ -n "$current" ] || { echo "::error::AppVersion not found in Watch-Hdr.ps1"; exit 1; }
-            tag="v$current"
-            if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-              version="$current"              # the PR set a new version: release it as is
-            elif [ "$(git rev-list -n1 "$tag")" = "$(git rev-parse HEAD)" ] && \
-                 ! gh api "repos/$REPO/releases/tags/$tag" >/dev/null 2>&1; then
-              version="$current"              # tagged by an earlier run that stopped before publishing
+            if ! gh release view "v$current" --repo "$REPO" >/dev/null 2>&1; then
+              version="$current"              # no release for this version yet: publish it as is
+            elif [ "$SHIP" != "true" ]; then
+              echo "v$current is released and nothing new ships: no release."; exit 0
             else
               IFS=. read -r major minor patch <<< "$current"
               version="$major.$minor.$((patch + 1))"
@@ -97,7 +100,7 @@ jobs:
           echo "::error::Could not push the version bump to main"; exit 1
 
       - name: Tag and build the zip
-        if: steps.scope.outputs.ship == 'true'
+        if: steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -111,12 +114,15 @@ jobs:
           unzip -l "HDR-Valet-$VERSION.zip"
 
       - name: Publish the release
-        if: steps.scope.outputs.ship == 'true'
+        if: steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           tag="v$VERSION"
           zip="HDR-Valet-$VERSION.zip"
+          if [ -f ".github/release-notes/$tag.md" ]; then
+            cp ".github/release-notes/$tag.md" notes.md
+          else
           {
             if [ -n "$PR_NUMBER" ]; then
               echo "### $PR_TITLE"
@@ -136,6 +142,7 @@ jobs:
             echo
             echo "Per-game HDR settings: [HDR Game Analysis](https://hdrgameanalysis.com). HDR game list: PCGamingWiki, CC BY-NC-SA 3.0. Code: GPL-3.0."
           } > notes.md
+          fi
           if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
             echo "Release $tag already exists; adding the zip if it's missing."
             gh release upload "$tag" "$zip" --repo "$REPO" || true
