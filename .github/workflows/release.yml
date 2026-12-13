@@ -1,0 +1,145 @@
+# Cuts a new HDR Valet release each time a pull request is merged into main.
+#
+# Follows the manual release process:
+#   1. AppVersion in Watch-Hdr.ps1 must match the release tag (vX.Y.Z), because the in-app updater
+#      compares the two. If the merged PR already set a new, unreleased version (say for a 1.2.0),
+#      that version is released as is. Otherwise the patch number goes up by one and a
+#      "Version X.Y.Z" commit is pushed to main, like the manual releases do.
+#   2. The tag vX.Y.Z is pushed and HDR-Valet-X.Y.Z.zip is built with git archive (CRLF line endings,
+#      everything under an "HDR Valet/" folder), byte for byte what the manual releases contain.
+#   3. A GitHub release "HDR Valet X.Y.Z" is published with the zip, so the updater offers it.
+#
+# No release is made when the PR only changes files that don't ship (.github/), or when the PR has
+# the "skip-release" label. Run it by hand from the Actions tab to release whatever is on main.
+name: Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release at a time, in merge order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true &&
+       !contains(github.event.pull_request.labels.*.name, 'skip-release'))
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check that the PR changes shipped files
+        id: scope
+        run: |
+          if [ -z "$PR_NUMBER" ]; then echo "ship=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=""
+          for page in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            batch=$(gh api "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100&page=$page" --jq '.[].filename')
+            [ -z "$batch" ] && break
+            files="$files"$'\n'"$batch"
+          done
+          echo "Files in PR #$PR_NUMBER:$files"
+          if echo "$files" | grep -v '^$' | grep -qv '^\.github/'; then
+            echo "ship=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only .github/ changed: nothing ships, so no release."
+            echo "ship=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pick the version and push the version bump
+        if: steps.scope.outputs.ship == 'true'
+        id: version
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for attempt in 1 2 3 4 5; do
+            git fetch --quiet --tags origin main
+            git reset --quiet --hard origin/main
+            current=$(sed -n "s/^\$AppVersion = '\([0-9.]*\)'.*/\1/p" Watch-Hdr.ps1)
+            [ -n "$current" ] || { echo "::error::AppVersion not found in Watch-Hdr.ps1"; exit 1; }
+            tag="v$current"
+            if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              version="$current"              # the PR set a new version: release it as is
+            elif [ "$(git rev-list -n1 "$tag")" = "$(git rev-parse HEAD)" ] && \
+                 ! gh api "repos/$REPO/releases/tags/$tag" >/dev/null 2>&1; then
+              version="$current"              # tagged by an earlier run that stopped before publishing
+            else
+              IFS=. read -r major minor patch <<< "$current"
+              version="$major.$minor.$((patch + 1))"
+              sed -i "/^\$AppVersion = /s/$current/$version/g" Watch-Hdr.ps1
+              git commit --quiet -am "Version $version"
+              git push --quiet origin HEAD:main || { echo "main moved, retrying"; sleep $((attempt * 5)); continue; }
+            fi
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "Releasing $version from $(git rev-parse --short HEAD)"
+            exit 0
+          done
+          echo "::error::Could not push the version bump to main"; exit 1
+
+      - name: Tag and build the zip
+        if: steps.scope.outputs.ship == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git tag "$tag" HEAD
+            git push --quiet origin "refs/tags/$tag"
+          fi
+          git -c core.autocrlf=true archive --format=zip --prefix="HDR Valet/" \
+            -o "HDR-Valet-$VERSION.zip" "$tag" -- . ':(exclude).github'
+          unzip -l "HDR-Valet-$VERSION.zip"
+
+      - name: Publish the release
+        if: steps.scope.outputs.ship == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          zip="HDR-Valet-$VERSION.zip"
+          {
+            if [ -n "$PR_NUMBER" ]; then
+              echo "### $PR_TITLE"
+              echo "From [#$PR_NUMBER]($PR_URL)."
+            else
+              prev=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
+              echo "### Changes"
+              git log --no-merges --format='- %s' ${prev:+"$prev..$tag"} | grep -v '^- Version [0-9.]*$' || true
+            fi
+            echo
+            echo "### Updating"
+            echo "From 1.1.0 or later: click **Update now** on the notification, or right-click the tray icon → **Check for updates**."
+            echo "From 1.0.0: download **$zip** below, extract it over your HDR Valet folder (replace the files), and double-click **Install.cmd**. Your game list and settings are kept."
+            echo
+            echo "### New install"
+            echo "Download **$zip**, extract it to a folder you'll keep, and double-click **Install.cmd**."
+            echo
+            echo "Per-game HDR settings: [HDR Game Analysis](https://hdrgameanalysis.com). HDR game list: PCGamingWiki, CC BY-NC-SA 3.0. Code: GPL-3.0."
+          } > notes.md
+          if gh release view "$tag" --repo "$REPO" >/dev/null 2>&1; then
+            echo "Release $tag already exists; adding the zip if it's missing."
+            gh release upload "$tag" "$zip" --repo "$REPO" || true
+          else
+            gh release create "$tag" "$zip" --repo "$REPO" --title "HDR Valet $VERSION" \
+              --notes-file notes.md --latest --verify-tag
+          fi
