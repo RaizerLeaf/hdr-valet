@@ -53,8 +53,12 @@ using System.Threading;
 public static class HdrWatchdog {
     delegate bool CtrlHandler(uint type);
     [DllImport("kernel32.dll")] static extern bool SetConsoleCtrlHandler(CtrlHandler h, bool add);
+    // Time since boot, not counting sleep or hibernation (100 ns units, like DateTime ticks), so the PC
+    // sleeping isn't mistaken for the app hanging (that used to restart it on every wake-up).
+    [DllImport("kernel32.dll")] static extern bool QueryUnbiasedInterruptTime(out long t);
+    static long Now() { long t; return QueryUnbiasedInterruptTime(out t) ? t : DateTime.UtcNow.Ticks; }
     static CtrlHandler handler;
-    static long lastBeat = DateTime.UtcNow.Ticks;
+    static long lastBeat = Now();
     static string logPath;
 
     public static void Start(string log, int staleSeconds) {
@@ -64,7 +68,7 @@ public static class HdrWatchdog {
         var t = new Thread(() => {
             while (true) {
                 Thread.Sleep(10000);
-                long age = (DateTime.UtcNow.Ticks - Interlocked.Read(ref lastBeat)) / TimeSpan.TicksPerSecond;
+                long age = (Now() - Interlocked.Read(ref lastBeat)) / TimeSpan.TicksPerSecond;
                 if (age > staleSeconds) {
                     Log("Stopped responding for " + age + " s - closing so a fresh copy can start");
                     System.Diagnostics.Process.GetCurrentProcess().Kill();
@@ -74,7 +78,7 @@ public static class HdrWatchdog {
         t.IsBackground = true;
         t.Start();
     }
-    public static void Beat() { Interlocked.Exchange(ref lastBeat, DateTime.UtcNow.Ticks); }
+    public static void Beat() { Interlocked.Exchange(ref lastBeat, Now()); }
     static bool OnCtrl(uint type) {
         string[] names = { "Ctrl+C (ignored)", "Ctrl+Break (ignored)", "its console was closed", "?", "?", "Windows log off", "Windows shut down" };
         Log("Exit signal: " + (type < names.Length ? names[type] : type.ToString()));
@@ -269,6 +273,8 @@ $script:nlPaused = $false       # this app turned Night light off
 $script:nlUntil = $null         # when its schedule would have turned it off anyway
 $script:nlResumeAt = $null      # when to turn it back on
 $script:nlTimer = $null
+$script:nlOffRetryAt = $null    # when to try turning Night light off again (it didn't take)
+$script:nlOffTries = 0
 function Invoke-NightLight([string]$action) {
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -283,18 +289,37 @@ function Invoke-NightLight([string]$action) {
         [pscustomobject]@{ Result = $f[1]; State = $f[2]; Until = $f[3] }
     } catch { $null }
 }
-function Suspend-NightLight {
+# Call only once HDR is on: Night light reliably turns off only after HDR is on. Switching it off
+# first, or while HDR is still off, can leave it stuck on (most often after waking from sleep during
+# its schedule). -Force checks again even if this app already paused it, because Windows turns it
+# back on by schedule after sleep.
+function Suspend-NightLight([switch]$Force, [switch]$Retry) {
     $script:nlResumeAt = $null   # HDR is going on again before Night light came back: leave it off
-    if (-not $script:PauseNightLight -or $script:nlPaused) { return }
-    if (-not @([HdrNative]::GetDisplays() | Where-Object Supported).Count) { return }
+    if (-not $Retry) { $script:nlOffRetryAt = $null; $script:nlOffTries = 0 }
+    if (-not $script:PauseNightLight -or ($script:nlPaused -and -not $Force)) { return }
+    if (-not @([HdrNative]::GetDisplays() | Where-Object { $_.Supported -and $_.On }).Count) { return }   # HDR first
     $r = Invoke-NightLight 'Off'
     if ($r -and $r.Result -eq 'Changed') {
+        $script:nlOffRetryAt = $null
+        $until = $null
+        if ($r.Until) { $until = [datetime]::Parse($r.Until, [Globalization.CultureInfo]::InvariantCulture) }
+        if (-not $script:nlPaused -or $until) { $script:nlUntil = $until }
         $script:nlPaused = $true
-        $script:nlUntil = $null
-        if ($r.Until) { $script:nlUntil = [datetime]::Parse($r.Until, [Globalization.CultureInfo]::InvariantCulture) }
         Write-Log ('  Night light off' + $(if ($script:nlUntil) { ' (its schedule ends {0:HH:mm})' -f $script:nlUntil } else { '' }))
         Save-HdrState
-    } elseif (-not $r -or $r.Result -eq 'Failed') { Write-Log '  Could not check Night light (Settings page not found)' }
+    } elseif ($r -and $r.Result -eq 'Unchanged') {
+        $script:nlOffRetryAt = $null
+    } else {
+        # Usually it didn't take because HDR was still settling: try again a few seconds later.
+        if ($script:nlOffTries -lt 3) {
+            $script:nlOffTries++
+            $script:nlOffRetryAt = (Get-Date).AddSeconds(5 * $script:nlOffTries)
+            Write-Log ("  Night light didn't turn off, trying again in {0} s" -f (5 * $script:nlOffTries))
+        } else {
+            $script:nlOffRetryAt = $null
+            Write-Log '  Could not turn Night light off (Settings page not found or it stayed on)'
+        }
+    }
 }
 function Resume-NightLight {   # after HDR is off: turns Night light back on a little later
     if (-not $script:nlPaused -or $script:nlResumeAt) { return }
@@ -308,6 +333,10 @@ function Resume-NightLight {   # after HDR is off: turns Night light back on a l
     $script:nlTimer.Stop(); $script:nlTimer.Interval = [int]($NightLightDelaySeconds * 1000); $script:nlTimer.Start()
 }
 function Update-NightLight {   # every tick
+    if ($script:nlOffRetryAt -and (Get-Date) -ge $script:nlOffRetryAt) {
+        $script:nlOffRetryAt = $null
+        if ($script:activeGame -or $script:turnedOn.Count -or $script:calStart) { Suspend-NightLight -Force -Retry }
+    }
     if (-not $script:nlResumeAt -or (Get-Date) -lt $script:nlResumeAt) { return }
     $script:nlResumeAt = $null
     if (-not $script:nlPaused -or $script:activeGame) { return }
@@ -317,6 +346,32 @@ function Update-NightLight {   # every tick
     if ($until -and (Get-Date) -ge $until) { Write-Log 'Night light left off: its schedule ended during the game'; return }
     $r = Invoke-NightLight 'On'
     Write-Log $(if ($r -and $r.Result -ne 'Failed') { 'Night light back on' } else { 'Could not turn Night light back on' })
+}
+
+# ---- Waking from sleep ----
+# Windows can drop HDR during sleep, and Night light's schedule turns it back on when the PC wakes.
+# If a game still has HDR on, put HDR back on first, then turn Night light off again (that order
+# is the only one that works). Waits a few seconds after waking for the displays to come back.
+$script:lastTick = Get-Date
+$script:wakeCheckAt = $null
+function Update-Wake {   # every tick
+    $now = Get-Date
+    $gap = ($now - $script:lastTick).TotalSeconds
+    $script:lastTick = $now
+    if ($gap -ge 30) {   # the timer ticks every second; a long gap means the PC was asleep
+        Write-Log ("Woke from sleep (asleep about {0:N0} min)" -f ($gap / 60))
+        $script:wakeCheckAt = $now.AddSeconds(10)
+    }
+    if (-not $script:wakeCheckAt -or $now -lt $script:wakeCheckAt) { return }
+    $script:wakeCheckAt = $null
+    if ($script:paused -or -not ($script:activeGame -or $script:turnedOn.Count)) { return }
+    foreach ($d in [HdrNative]::GetDisplays()) {
+        if ($script:turnedOn.ContainsKey($d.Key) -and $d.Supported -and -not $d.On) {
+            $rc = [HdrNative]::SetHdr($d, $true)
+            Write-Log $(if ($rc -eq 0) { "  HDR back on after sleep: $($d.Name)" } else { "  Could not turn HDR back on for $($d.Name) (error $rc)" })
+        }
+    }
+    Suspend-NightLight -Force   # after HDR: Night light may be back on from its schedule
 }
 
 # Remembers which displays this app switched to HDR (and whether it paused Night light), so a
@@ -753,6 +808,7 @@ $script:timer.add_Tick({
         if ($script:scanProc -and $script:scanProc.HasExited) { Complete-Scan }
         Sync-GameListWindow
         Sync-HdrInfoWindow
+        Update-Wake
         Update-Calibration
         Update-NightLight
         if ($script:libProc -and $script:libProc.HasExited) { Complete-LibraryUpdate }
@@ -854,6 +910,7 @@ $script:timer.add_Tick({
     $took = ((Get-Date) - $tickStart).TotalSeconds
     if ($took -ge 3) { Write-Log ("Slow check: {0:N1} s (game: {1}, scanning: {2})" -f $took, $script:activeGame, [bool]$script:scanProc) }
 })
+$script:lastTick = Get-Date   # so start-up time isn't taken for sleep
 $script:timer.Start()
 
 try { [System.Windows.Forms.Application]::Run() }

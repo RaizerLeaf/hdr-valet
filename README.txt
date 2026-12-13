@@ -74,6 +74,8 @@ Right-click (or left-click) for the menu:
                                   screen is still black from the HDR switch, so you don't see
                                   Settings opening to switch it. Stays off if its schedule ended
                                   during the game. Use "Pause auto Night light" to leave it alone.
+                                  If the PC sleeps mid-game and Night light comes back on
+                                  when it wakes, HDR goes back on first, then Night light off.
   Exit                            Closes it until you restart the PC, or until you open
                                   "HDR Valet" from the Start menu.
 
