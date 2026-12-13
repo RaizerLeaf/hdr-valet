@@ -12,7 +12,7 @@ param(
     [switch]$Auto
 )
 
-$AppVersion = '1.1.6'          # must match the GitHub release tag (v1.1.6) when publishing
+$AppVersion = '1.1.7'          # must match the GitHub release tag (v1.1.7) when publishing
 $UpdateRepo = 'RaizerLeaf/hdr-valet'
 
 $ExitFlag = Join-Path $PSScriptRoot 'exited.flag'
